@@ -1,0 +1,128 @@
+{
+  "name": "assistente-voz-aura",
+  "version": "2.0.0",
+  "description": "Assistente virtual por voz transparente e sempre no topo para Windows usando Gemini Live API + Google Antigravity",
+  "author": "Tattoo",
+  "type": "module",
+  "main": "electron-main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "server": "node server.mjs",
+    "test": "node tests/run_tests.mjs",
+    "build:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.tattoo.assistente",
+    "productName": "Tattoo",
+    "asar": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron-main.mjs",
+      "electron-preload.cjs",
+      "whatsapp_controller.mjs",
+      "server.mjs",
+      "brain_orchestrator.mjs",
+      "windows_mcp_bridge.mjs",
+      "speaker_id.mjs",
+      "speaker_id_worker.py",
+      "undo_manager.mjs",
+      "llm_providers.mjs",
+      "deep_research.mjs",
+      "plugin_loader.mjs",
+      "mobile_bridge.mjs",
+      "canonical_flows.mjs",
+      "plugin_forge.mjs",
+      "screen_timeline.mjs",
+      "semantic_memory.mjs",
+      "mcp_hub.mjs",
+      "mcp_2tdraw.mjs",
+      "mcp_2tstudio.mjs",
+      "mcp_media_pro.mjs",
+      "mcp_obsidian.mjs",
+      "mcp_vscode.mjs",
+      "media_pro_worker.py",
+      "whatsapp_remote.mjs",
+      "local_ocr.mjs",
+      "local_tts.mjs",
+      "local_stt.mjs",
+      "indra_ocr_worker.py",
+      "pocket_tts_worker.py",
+      "whisper_stt_worker.py",
+      "plugins/**/*",
+      "models/**/*",
+      "autonomy.mjs",
+      "autonomy_engine.mjs",
+      "cdp_browser.mjs",
+      "computer_agent.mjs",
+      "ps_worker.mjs",
+      "ps_worker.ps1",
+      "now_playing.ps1",
+      "antigravity_bridge.py",
+      "tattoo_ag_hook.mjs",
+      "tattoo_mcp_server.mjs",
+      "aura.ico",
+      "README.md",
+      "package.json",
+      "public/**/*",
+      "!**/*.map",
+      "!config.json",
+      "!data.json",
+      "!autonomy_data.json",
+      "!autonomy_engine_data.json",
+      "!history.json",
+      "!ag_live_feed.json",
+      "!voice_profiles.json",
+      "!undo_history.json",
+      "!research_jobs.json",
+      "!reports/**",
+      "!canonical_flows.json",
+      "!screen_timeline.json",
+      "!mcp_servers.json",
+      "!whatsapp_remote.json",
+      "!.venv/**",
+      "!.venv-mcp/**",
+      "!__pycache__/**",
+      "!dist/**"
+    ],
+    "win": {
+      "icon": "aura.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tattoo",
+      "installerIcon": "aura.ico",
+      "uninstallerIcon": "aura.ico",
+      "installerHeaderIcon": "aura.ico",
+      "artifactName": "Tattoo-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Tattoo-Portatil-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tattoo Remoto</title>
+  <style>
+    :root {
+      --bg: #070b16;
+      --card: rgba(17, 25, 45, 0.92);
+      --border: rgba(56, 189, 248, 0.22);
+      --cyan: #38bdf8;
+      --violet: #a855f7;
+      --green: #4ade80;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: radial-gradient(circle at top, #101b36 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 14px;
+    }
+    .wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 12px 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .orb {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, var(--cyan), var(--violet));
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.6);
+    }
+    .brand h1 { margin: 0; font-size: 16px; letter-spacing: 0.08em; color: var(--cyan); }
+    .pill {
+      font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(74, 222, 128, 0.14); color: var(--green); border: 1px solid rgba(74, 222, 128, 0.35);
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 13px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.06em; }
+    .chat-log {
+      max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+      margin-bottom: 10px; padding-right: 4px;
+    }
+    .msg { padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: rgba(56, 189, 248, 0.2); border: 1px solid rgba(56, 189, 248, 0.35); }
+    .msg.bot { align-self: flex-start; background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.32); }
+    .row { display: flex; gap: 8px; }
+    input[type="text"] {
+      flex: 1; background: rgba(7, 11, 22, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; font-size: 14px; outline: none;
+    }
+    button {
+      background: linear-gradient(135deg, #0284c7, #7c3aed); color: white; border: none;
+      border-radius: 12px; padding: 10px 14px; font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    button.sec {
+      background: rgba(30, 41, 59, 0.9); border: 1px solid var(--border); color: var(--text); font-weight: 500;
+    }
+    button:active { transform: scale(0.97); }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .status-line { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .report-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.16); margin-top: 6px; font-size: 12px;
+    }
+    pre.report-view {
+      margin: 10px 0 0; padding: 10px; border-radius: 10px; background: #050811;
+      border: 1px solid var(--border); font-size: 12px; white-space: pre-wrap; max-height: 280px; overflow-y: auto;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="brand">
+        <div class="orb"></div>
+        <h1>TATTOO REMOTO</h1>
+      </div>
+      <span id="connPill" class="pill">Conectado</span>
+    </div>
+
+    <div class="card">
+      <h2>⚡ Comandar o PC</h2>
+      <div id="chatLog" class="chat-log">
+        <div class="msg bot">Oi! Estou conectado ao seu PC. Mande qualquer comando ou pergunta por aqui.</div>
+      </div>
+      <div class="row">
+        <input id="askInput" type="text" placeholder="Ex: abrir Chrome, traduzir copiado, saúde do PC..." />
+        <button id="sendBtn">Enviar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🎛️ Ações Rápidas</h2>
+      <div class="grid">
+        <button class="sec" data-cmd="play_pause">⏯️ Play / Pause</button>
+        <button class="sec" data-cmd="mute">🔇 Mudo</button>
+        <button class="sec" data-cmd="volume_up">🔊 Volume +</button>
+        <button class="sec" data-cmd="volume_down">🔉 Volume -</button>
+        <button class="sec" data-cmd="health">💻 Saúde do PC</button>
+        <button class="sec" data-cmd="briefing">☀️ Briefing do Dia</button>
+        <button class="sec" data-cmd="clipboard_translate">🌐 Traduzir Copiado</button>
+        <button class="sec" data-cmd="undo_last">↩️ Desfazer Última</button>
+      </div>
+      <div id="stateSummary" class="status-line">Carregando status...</div>
+    </div>
+
+    <div class="card">
+      <h2>🔬 Pesquisa Profunda em 2º Plano</h2>
+      <div class="row">
+        <input id="researchInput" type="text" placeholder="Tema para pesquisar a fundo..." />
+        <button id="researchBtn">Pesquisar</button>
+      </div>
+      <div id="reportsList"></div>
+      <pre id="reportView" class="report-view"></pre>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const TOKEN = params.get('token') || '';
+    const headers = () => ({ 'Content-Type': 'application/json', 'X-Tattoo-Token': TOKEN });
+
+    const chatLog = document.getElementById('chatLog');
+    const askInput = document.getElementById('askInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const stateSummary = document.getElementById('stateSummary');
+    const reportsList = document.getElementById('reportsList');
+    const reportView = document.getElementById('reportView');
+
+    function addMsg(role, text) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + role;
+      div.textContent = text;
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { ...opts, headers: { ...headers(), ...(opts.headers || {}) } });
+      return await res.json();
+    }
+
+    async function sendCommand() {
+      const text = askInput.value.trim();
+      if (!text) return;
+      askInput.value = '';
+      addMsg('user', text);
+      sendBtn.disabled = true;
+      try {
+        const data = await api('/api/mobile/ask', { method: 'POST', body: JSON.stringify({ pedido: text }) });
+        addMsg('bot', data.spokenSummary || data.message || data.error || 'Feito!');
+      } catch (e) {
+        addMsg('bot', 'Erro de conexão com o PC.');
+      } finally {
+        sendBtn.disabled = false;
+        refreshState();
+      }
+    }
+
+    sendBtn.addEventListener('click', sendCommand);
+    askInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCommand(); });
+
+    document.querySelectorAll('[data-cmd]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cmd = btn.getAttribute('data-cmd');
+        try {
+          const data = await api('/api/mobile/quick', { method: 'POST', body: JSON.stringify({ command: cmd }) });
+          addMsg('bot', data.message || data.result || data.summary || data.error || 'Comando executado.');
+          refreshState();
+        } catch {
+          addMsg('bot', 'Falha ao enviar ação rápida.');
+        }
+      });
+    });
+
+    document.getElementById('researchBtn').addEventListener('click', async () => {
+      const inp = document.getElementById('researchInput');
+      const topic = inp.value.trim();
+      if (!topic) return;
+      inp.value = '';
+      const data = await api('/api/mobile/research', { method: 'POST', body: JSON.stringify({ topic }) });
+      addMsg('bot', data.message || data.error || 'Pesquisa iniciada.');
+      refreshState();
+    });
+
+    async function openReport(filename) {
+      const data = await api('/api/mobile/report?name=' + encodeURIComponent(filename));
+      if (data.ok && data.content) {
+        reportView.textContent = data.content;
+        reportView.style.display = 'block';
+      }
+    }
+
+    async function refreshState() {
+      try {
+        const st = await api('/api/mobile/state');
+        if (!st.ok) return;
+        const focusTxt = st.focus?.active ? 'Foco ATIVO' : 'Foco livre';
+        const qhTxt = st.quietHours?.enabled ? `Silêncio ${st.quietHours.start}-${st.quietHours.end}` : 'Silêncio desligado';
+        stateSummary.textContent = `${focusTxt} • ${qhTxt} • Undo: ${st.undoCount} • Plugins: ${st.pluginsCount}`;
+        reportsList.innerHTML = '';
+        (st.reports || []).slice(0, 6).forEach((r) => {
+          const row = document.createElement('div');
+          row.className = 'report-item';
+          const span = document.createElement('span');
+          span.textContent = `📄 ${r.filename} (${r.sizeKB} KB)`;
+          const btn = document.createElement('button');
+          btn.className = 'sec';
+          btn.textContent = 'Ler';
+          btn.onclick = () => openReport(r.filename);
+          row.append(span, btn);
+          reportsList.appendChild(row);
+        });
+      } catch {
+        document.getElementById('connPill').textContent = 'Offline';
+      }
+    }
+
+    refreshState();
+    setInterval(refreshState, 8000);
+  </script>
+</body>
+</html>

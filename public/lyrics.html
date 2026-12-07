@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tattoo — Tradução Simultânea</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #f8fafc;
+      user-select: none;
+    }
+
+    .lyrics-bar {
+      width: 100%;
+      height: 100%;
+      padding: 10px 18px 12px;
+      border-radius: 18px;
+      background: rgba(6, 4, 20, 0.84);
+      border: 1px solid rgba(168, 85, 247, 0.45);
+      box-shadow: 0 12px 38px rgba(0, 0, 0, 0.65), 0 0 24px rgba(168, 85, 247, 0.22);
+      backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: grab;
+    }
+
+    .lyrics-bar:active { cursor: grabbing; }
+
+    .bar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .track-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .music-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #00b8ff, #ff2ec4);
+      box-shadow: 0 0 10px rgba(255, 46, 196, 0.8);
+      flex-shrink: 0;
+    }
+
+    .track-name {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: #c4b5fd;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bar-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      opacity: 0.55;
+      transition: opacity 0.2s;
+    }
+
+    .lyrics-bar:hover .bar-controls { opacity: 1; }
+
+    .mini-btn {
+      background: rgba(25, 18, 54, 0.9);
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      border-radius: 7px;
+      color: #e9d5ff;
+      font-size: 0.7rem;
+      font-family: inherit;
+      padding: 2px 7px;
+      cursor: pointer;
+    }
+
+    .mini-btn:hover {
+      border-color: #ff2ec4;
+      color: #fff;
+    }
+
+    .offset-label {
+      font-size: 0.68rem;
+      color: #94a3b8;
+      min-width: 32px;
+      text-align: center;
+    }
+
+    .lines-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 3px;
+      padding: 2px 6px;
+      overflow: hidden;
+    }
+
+    .line-orig {
+      font-size: 0.84rem;
+      color: #a5b4fc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .line-pt {
+      font-size: 1.24rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+      text-shadow: 0 0 18px rgba(0, 184, 255, 0.45), 0 2px 6px rgba(0, 0, 0, 0.7);
+      line-height: 1.28;
+      max-width: 100%;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .line-next {
+      font-size: 0.74rem;
+      color: rgba(155, 147, 191, 0.7);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="lyrics-bar" id="lyricsBar">
+    <div class="bar-top">
+      <div class="track-info">
+        <span class="music-dot"></span>
+        <span class="track-name" id="trackName">Detectando música tocando no PC...</span>
+      </div>
+      <div class="bar-controls">
+        <button class="mini-btn" id="speakLyricsBtn" title="Ler/falar a tradução em voz alta">🔇 Voz</button>
+        <button class="mini-btn" id="syncMinusBtn" title="Atrasar legenda em 0.5s">-0.5s</button>
+        <span class="offset-label" id="offsetLabel">0.0s</span>
+        <button class="mini-btn" id="syncPlusBtn" title="Adiantar legenda em 0.5s">+0.5s</button>
+        <button class="mini-btn" id="closeLyricsBtn" title="Fechar tradução">✕</button>
+      </div>
+    </div>
+
+    <div class="lines-stage">
+      <div class="line-orig" id="lineOrig"></div>
+      <div class="line-pt" id="linePt">Dê play em uma música no YouTube ou Spotify</div>
+      <div class="line-next" id="lineNext"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/lyrics.js?v=26"></script>
+</body>
+</html>

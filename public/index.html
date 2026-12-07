@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tattoo — Assistente de Voz IA</title>
+  <link rel="stylesheet" href="/styles.css?v=19" />
+</head>
+<body class="orb-only">
+  <div class="app-shell">
+    <!-- Minimal full-screen sphere stage -->
+    <main class="orb-stage" id="orbStage">
+      <div class="orb-wrapper" id="orbWrapper" role="button" tabindex="0" aria-label="Clique esquerdo para falar, clique direito para abrir opções">
+        <canvas class="orb-canvas" id="orbCanvas"></canvas>
+      </div>
+
+      <div class="orb-hover-hint" id="orbHint">
+        <span class="hint-dot" id="brandDot"></span>
+        <span id="hintStatusText">Clique esquerdo para falar · Clique direito para abrir opções</span>
+      </div>
+
+      <div class="orb-vision-pill hidden" id="orbVisionBadge" title="Olhos ativos — vendo seu monitor em tempo real (Alt+V para alternar)">
+        <span class="vision-live-dot"></span>
+        <span>👁️ Vendo tela</span>
+      </div>
+    </main>
+
+    <!-- Slide-over Interface Drawer (opened on right-click) -->
+    <aside class="interface-drawer" id="interfaceDrawer" aria-hidden="true">
+      <header class="drawer-header">
+        <div class="brand">
+          <div>
+            <h1 id="assistantTitle">Tattoo</h1>
+            <span class="brand-sub" id="modelSubtitle">Gemini Live · Voz em tempo real</span>
+          </div>
+        </div>
+
+        <div class="drawer-header-actions">
+          <button class="icon-btn" id="openSettingsBtn" title="Configurações">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path>
+            </svg>
+            <span>Configurar</span>
+          </button>
+          <button class="icon-btn" id="closeDrawerBtn" title="Voltar para somente a esfera (Esc)">Esfera</button>
+          <button class="icon-btn icon-btn-danger hidden" id="quitAppBtn" title="Fechar Tattoo completamente">Sair</button>
+        </div>
+      </header>
+
+      <div class="drawer-status-bar">
+        <span class="ag-pill" id="antigravityPill">Antigravity</span>
+        <span class="status-pill" id="statusPill">Pronto para conversar</span>
+      </div>
+
+      <div class="setup-banner hidden" id="setupBanner">
+        <div class="setup-banner-text">
+          <strong>Falta 1 passo:</strong> adicione sua chave da Gemini API para ativar a voz.
+        </div>
+        <button class="btn btn-primary btn-sm" id="bannerConfigBtn">Adicionar chave</button>
+      </div>
+
+      <div class="error-banner hidden" id="errorBanner">
+        <div class="error-banner-text" id="errorBannerText"></div>
+        <div class="error-banner-actions">
+          <button class="btn btn-secondary btn-sm hidden" id="fallbackModelBtn">Modelo alternativo</button>
+          <button class="btn btn-ghost btn-sm" id="dismissErrorBtn">Fechar</button>
+        </div>
+      </div>
+
+      <div class="confirm-gate-banner hidden" id="confirmGateBanner">
+        <div class="confirm-gate-text" id="confirmGateText">⚠️ Confirmar ação crítica?</div>
+        <div class="confirm-gate-actions">
+          <button type="button" class="btn btn-danger btn-sm" id="confirmGateApproveBtn">✅ Confirmar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="confirmGateCancelBtn">✕ Cancelar</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="chat">Conversa</button>
+        <button class="tab" data-tab="tasks">Tarefas <span class="badge" id="taskCountBadge">0</span></button>
+        <button class="tab" data-tab="autonomy">Autonomia <span class="badge" id="autonomyCountBadge">0</span></button>
+        <button class="tab" data-tab="menu">Menu</button>
+      </div>
+
+      <div class="tab-content active" id="tab-chat">
+        <div class="transcript" id="transcript">
+          <div class="empty-state">
+            <p><strong>Pronto para ajudar!</strong></p>
+            <p>Clique esquerdo na esfera para falar por voz, ou digite abaixo. Controles extras ficam na aba <strong>Menu</strong>.</p>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary btn-sm ptt-hold-btn ptt-chat-btn hidden" id="pttHoldBtn">
+          🎙️ Segure aqui (ou Espaço) para falar
+        </button>
+
+        <form class="text-input-bar" id="textForm">
+          <input
+            type="text"
+            id="textInput"
+            placeholder="Digite uma mensagem ou comando..."
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-primary btn-sm" id="sendTextBtn">Enviar</button>
+        </form>
+
+        <div class="panel-footer">
+          <button class="btn btn-ghost btn-sm" id="resetAgBtn" title="Começar nova memória no agente Antigravity">Reiniciar Antigravity</button>
+          <button class="btn btn-ghost btn-sm" id="clearChatBtn">Limpar histórico</button>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-tasks">
+        <div class="tasks-scroll">
+          <div class="section-header">
+            <h3>Tarefas</h3>
+          </div>
+          <form class="inline-add-form" id="addTaskForm">
+            <input type="text" id="newTaskInput" placeholder="Adicionar tarefa manualmente..." />
+            <button type="submit" class="btn btn-secondary btn-sm">+</button>
+          </form>
+          <ul class="task-list" id="taskList"></ul>
+
+          <div class="section-header" style="margin-top: 20px;">
+            <h3>Notas &amp; Prompts salvos</h3>
+          </div>
+          <div class="notes-list" id="notesList"></div>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-autonomy">
+        <div class="tasks-scroll">
+          <div class="section-header">
+            <h3>⚡ Rotinas &amp; Modos (1 clique)</h3>
+          </div>
+          <div class="autonomy-list" id="routinesList"></div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>⏰ Alarmes &amp; Timers</h3>
+          </div>
+          <form class="inline-add-form inline-reminder-form" id="addReminderForm">
+            <input type="text" id="newReminderText" placeholder="Ex: tirar o bolo do forno..." />
+            <input type="number" id="newReminderMins" min="1" max="1440" value="10" title="Minutos" class="mini-num-input" />
+            <button type="submit" class="btn btn-secondary btn-sm" title="Criar timer em minutos">+ min</button>
+          </form>
+          <div class="autonomy-list" id="remindersList"></div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>🧠 Memória de Longo Prazo</h3>
+          </div>
+          <form class="inline-add-form" id="addMemoryForm">
+            <input type="text" id="newMemoryInput" placeholder="Algo pro Tattoo sempre lembrar..." />
+            <button type="submit" class="btn btn-secondary btn-sm">+</button>
+          </form>
+          <div class="autonomy-list" id="memoriesList"></div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>🎯 Modo Foco &amp; VIP (Autonomia 3.0)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <div class="inline-add-form" style="margin-bottom: 6px;">
+              <input type="number" id="focusMinutesInput" min="5" max="360" value="45" title="Minutos de foco" class="mini-num-input" />
+              <button type="button" class="btn btn-primary btn-sm" id="toggleFocusBtn">🎯 Ativar Foco</button>
+              <span class="volume-value" id="focusStatusText" style="flex:1;text-align:right;">Desativado</span>
+            </div>
+            <form class="inline-add-form" id="addVipForm" style="margin-bottom: 6px;">
+              <input type="text" id="newVipInput" placeholder="Adicionar contato VIP (ex: Mãe, Escola)..." />
+              <button type="submit" class="btn btn-secondary btn-sm">+ VIP</button>
+            </form>
+            <div class="autonomy-list" id="vipList"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>📅 Agendamentos Recorrentes (Cron)</h3>
+          </div>
+          <form class="inline-add-form" id="addScheduleForm">
+            <input type="text" id="newSchedName" placeholder="Ex: Briefing matinal..." />
+            <input type="time" id="newSchedTime" value="08:30" class="mini-num-input" style="width: 92px;" />
+            <select id="newSchedAction" style="max-width: 112px;">
+              <option value="briefing">Briefing</option>
+              <option value="organize_downloads">Downloads</option>
+              <option value="speak">Aviso</option>
+            </select>
+            <button type="submit" class="btn btn-secondary btn-sm">+</button>
+          </form>
+          <div class="autonomy-list" id="schedulesList"></div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🌐 Navegador CDP (Chrome) &amp; Agente Multi-Passo</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <div class="live-diag-status" id="cdpStatusText">CDP Chrome/Navegador: verificando...</div>
+            <div class="controls-bar" style="margin-top: 8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="enableCdpBtn" title="Abre o Google Chrome com controle direto de abas (CDP porta 9222)">🌐 Ativar Chrome CDP</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cancelAgentBtn" title="Cancela qualquer tarefa multi-passo em andamento">⏹ Parar Agente</button>
+            </div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🤖 Regras Reativas Autônomas (Se X → Faça Y)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <form class="inline-add-form" id="addTriggerForm" style="margin-bottom: 6px; flex-wrap: wrap;">
+              <input type="text" id="newTriggerName" placeholder="Nome (ex: Modo Código)..." style="flex:1; min-width:110px;" />
+              <input type="text" id="newTriggerMatch" placeholder="App (ex: code, steam)" style="width:115px;" />
+              <select id="newTriggerAction" style="max-width:110px;">
+                <option value="speak">Aviso</option>
+                <option value="routine">Rotina</option>
+                <option value="organize_downloads">Downloads</option>
+              </select>
+              <input type="text" id="newTriggerTarget" placeholder="Texto ou rotina..." style="flex:1; min-width:120px;" />
+              <button type="submit" class="btn btn-secondary btn-sm">+ Regra</button>
+            </form>
+            <div class="autonomy-list" id="triggersList"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🌙 Horário de Silêncio (Quiet Hours)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <label class="voice-id-toggle-row" style="margin-bottom: 6px;">
+              <input type="checkbox" id="quietHoursToggle" />
+              <span>Silenciar alertas proativos e WhatsApp não-VIP à noite</span>
+            </label>
+            <div class="inline-add-form">
+              <input type="time" id="quietHoursStart" value="23:00" class="mini-num-input" style="width: 96px;" />
+              <span class="volume-label">até</span>
+              <input type="time" id="quietHoursEnd" value="07:00" class="mini-num-input" style="width: 96px;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="saveQuietHoursBtn">Salvar</button>
+            </div>
+            <div class="mic-meter-status" id="quietHoursStatusText">Desativado</div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>↩️ Desfazer Ações no Disco (Undo Real)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <div class="vision-top-row">
+              <span class="mic-meter-status" id="undoStatusText">Nenhuma ação recente para desfazer.</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="undoLastBtn">↩️ Desfazer última</button>
+            </div>
+            <div class="autonomy-list" id="undoHistoryList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🔬 Deep Research (Relatórios Verificados)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <form class="inline-add-form" id="deepResearchForm">
+              <input type="text" id="deepResearchTopicInput" placeholder="Tema para pesquisar a fundo em 2º plano..." />
+              <button type="submit" class="btn btn-primary btn-sm" id="deepResearchStartBtn">🔬 Pesquisar</button>
+            </form>
+            <div class="mic-meter-status" id="deepResearchStatusText" style="margin-top: 6px;">Relatórios salvos em reports/ com citações verificadas.</div>
+            <div class="autonomy-list" id="deepResearchList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🧩 Plugins (1 Arquivo em plugins/)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <div class="vision-top-row">
+              <span class="mic-meter-status" id="pluginsStatusText">Carregando plugins...</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="reloadPluginsBtn">↻ Recarregar</button>
+            </div>
+            <div class="autonomy-list" id="pluginsList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>📱 Controle Remoto no Celular (Wi-Fi + QR)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <label class="voice-id-toggle-row">
+              <input type="checkbox" id="mobileRemoteToggle" />
+              <span>Ativar dashboard remoto no Wi-Fi local (porta 3458 com token)</span>
+            </label>
+            <div class="mic-meter-status" id="mobileRemoteStatusText" style="margin-top: 6px;">Desativado (somente localhost).</div>
+            <div class="mobile-qr-box hidden" id="mobileQrBox"></div>
+            <div class="mobile-url-text hidden" id="mobileUrlText"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>⚡ Fluxos Auto-Aprendidos (Canonical Flows)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <div class="mic-meter-status" id="flowsStatusText">Tarefas multi-passo bem-sucedidas são memorizadas para replay em 1s.</div>
+            <div class="autonomy-list" id="flowsList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🛠️ Auto-Criador de Plugins (NOVA)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <form class="inline-add-form" id="forgePluginForm" style="flex-wrap: wrap;">
+              <input type="text" id="forgePluginName" placeholder="Nome (ex: gerador_senha)" style="width: 125px;" />
+              <input type="text" id="forgePluginGoal" placeholder="O que o plugin deve fazer..." style="flex: 1; min-width: 140px;" />
+              <button type="submit" class="btn btn-primary btn-sm">🛠️ Criar Plugin</button>
+            </form>
+            <div class="mic-meter-status" id="forgePluginStatus" style="margin-top: 6px;">Gera, audita segurança/sintaxe e pede confirmação humana antes de instalar.</div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>⏳ Linha do Tempo do PC (Screenpipe Leve)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <form class="inline-add-form" id="timelineSearchForm">
+              <input type="text" id="timelineQueryInput" placeholder="Ex: ontem youtube, hoje pdf, ultima hora..." />
+              <button type="submit" class="btn btn-secondary btn-sm">🔍 Buscar</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="timelineClearBtn" title="Limpar linha do tempo">🗑️</button>
+            </form>
+            <div class="mic-meter-status" id="timelineStatusText" style="margin-top: 6px;">Indexando janelas e abas (sem vídeo, filtra bancos/senhas).</div>
+            <div class="autonomy-list" id="timelineResultsList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>🔌 Hub MCP Universal (mcp_servers.json)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <div class="vision-top-row">
+              <span class="mic-meter-status" id="mcpStatusText">Carregando servidores MCP...</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="mcpReloadBtn">↻ Recarregar MCP</button>
+            </div>
+            <div class="autonomy-list" id="mcpServersList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
+            <h3>📲 Comando Remoto pelo WhatsApp (OpenClaw)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <label class="voice-id-toggle-row" style="margin-bottom: 6px;">
+              <input type="checkbox" id="waRemoteToggle" />
+              <span>Aceitar comandos enviados pelo seu WhatsApp fora de casa</span>
+            </label>
+            <div class="inline-add-form" style="flex-wrap: wrap;">
+              <input type="text" id="waRemoteContactsInput" placeholder="Contatos autorizados (ex: Você, Evandro)" style="flex:1; min-width:130px;" />
+              <input type="text" id="waRemotePrefixInput" placeholder="/tattoo" value="/tattoo" style="width: 78px;" />
+              <input type="password" id="waRemotePinInput" placeholder="PIN (opcional)" style="width: 96px;" autocomplete="off" />
+              <button type="button" class="btn btn-secondary btn-sm" id="waRemoteSaveBtn">Salvar</button>
+            </div>
+            <div class="mic-meter-status" id="waRemoteStatusText" style="margin-top: 6px;">Desativado. Ex: mande "/tattoo saúde do pc" para Você no WhatsApp.</div>
+          </div>
+
+          <div class="shortcut-hint-box">
+            <strong>Atalhos globais (funcionam em qualquer tela):</strong><br />
+            <code>Alt + Espaço</code> Falar / Mutar &nbsp;·&nbsp; <code>Alt + V</code> Olhos (Ver monitor) &nbsp;·&nbsp; <code>Alt + M</code> Modo de escuta &nbsp;·&nbsp; <code>Alt + T</code> Esfera &nbsp;·&nbsp; <code>Alt + P</code> Tradutor pro Pyetro
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-menu">
+        <div class="tasks-scroll menu-scroll">
+          <div class="section-header">
+            <h3>🎙️ Voz, Tela &amp; Tradutores</h3>
+          </div>
+          <div class="controls-bar menu-controls-bar">
+            <button class="btn btn-primary btn-sm" id="toggleSessionBtn">
+              <span id="toggleSessionLabel">Iniciar voz</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="reconnectVoiceBtn" title="Renovar/destravar sessão de voz mantendo o contexto recente">
+              <span>🔄 Reconectar voz</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="muteBtn" disabled title="Silenciar microfone">
+              <span id="muteBtnLabel">Mutar</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="screenBtn" title="Ligar/desligar olhos em tempo real para o Tattoo ver seu monitor (Alt+V)">
+              <span id="screenBtnLabel">👁️ Ligar Olhos</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="lyricsBtn" title="Legenda sincronizada da música tocando no PC">
+              <span>🎵 Música</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="audioTranslatorBtn" title="Traduzir por voz em tempo real o áudio de jogos e vídeos do PC (Modo Pyetro)">
+              <span>🎮 Traduzir áudio</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm active" id="agNarrateBtn" title="Narrar em voz alta em tempo real o que o Antigravity está fazendo nos projetos">
+              <span>📢 Narrar Antigravity</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="whatsappBtn" title="Abrir/conectar o WhatsApp Web integrado no Tattoo (escaneie o QR Code 1 vez)">
+              <span>💬 WhatsApp</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm active" id="waAutoReadBtn" title="Ler em voz alta automaticamente as novas mensagens recebidas no WhatsApp">
+              <span>🔔 Ler WhatsApp</span>
+            </button>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>👁️ Olhos em Tempo Real (Visão do Monitor)</h3>
+          </div>
+          <div class="menu-card vision-card">
+            <div class="vision-top-row">
+              <span class="vision-status-badge" id="visionStatusBadge">👁️ Olhos desligados</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="visionSnapBtn" disabled title="Enviar frame em alta nitidez do monitor agora">📸 Olhar agora</button>
+            </div>
+
+            <div class="screen-preview-inline hidden" id="screenPreviewWrap">
+              <video id="screenVideo" autoplay muted playsinline></video>
+              <span class="screen-badge" id="screenBadgeText">👁️ AO VIVO · Monitor</span>
+            </div>
+
+            <div class="vision-controls-grid">
+              <div class="mic-device-row">
+                <span class="volume-label">Monitor</span>
+                <select id="visionMonitorSelect" class="mic-select" aria-label="Selecionar monitor para os olhos do Tattoo">
+                  <option value="">Monitor Principal</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="refreshMonitorsBtn" title="Atualizar lista de monitores">↻</button>
+              </div>
+
+              <div class="mic-device-row">
+                <span class="volume-label">Ritmo</span>
+                <select id="visionFpsSelect" class="mic-select" aria-label="Intervalo de captura visual">
+                  <option value="1500">⚡ Rápido (1.5s · jogos/vídeos)</option>
+                  <option value="3000" selected>👁️ Equilibrado (3s · recomendado)</option>
+                  <option value="5000">🌿 Econômico (5s · leitura/texto)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="voice-id-toggle-row">
+              <input type="checkbox" id="autoLiveVisionToggle" checked />
+              <span>👁️ Ligar olhos automaticamente ao iniciar a voz</span>
+            </label>
+
+            <div class="mic-meter-status" id="visionMetaStatus">Atalho global: Alt+V · Diga "Tattoo, abre os olhos" ou "o que está na minha tela?"</div>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>🔊 Áudio &amp; Microfone</h3>
+          </div>
+          <div class="menu-card">
+            <div class="volume-bar menu-inner-bar">
+              <button class="volume-mute-btn" id="voiceMuteToggleBtn" title="Silenciar/ativar saída de voz">🔊</button>
+              <span class="volume-label">Volume da voz</span>
+              <input type="range" id="voiceVolumeSlider" min="0" max="150" step="5" value="100" aria-label="Volume da voz do assistente" />
+              <span class="volume-value" id="voiceVolumeValue">100%</span>
+            </div>
+
+            <div class="listen-controls menu-inner-listen">
+              <div class="listen-mode-row">
+                <span class="listen-label">Escuta:</span>
+                <div class="mode-pills" id="listenModePills">
+                  <button type="button" class="mode-pill active" data-mode="wakeword" title="Só responde quando chamarem pelo nome">Chamar nome</button>
+                  <button type="button" class="mode-pill" data-mode="ptt" title="Segure Espaço ou o botão abaixo para falar">Segurar p/ falar</button>
+                  <button type="button" class="mode-pill" data-mode="always" title="Responde livremente a tudo">Livre</button>
+                </div>
+              </div>
+
+              <div class="gate-row">
+                <span class="volume-label" title="Corta vozes distantes e barulho de fundo">Filtro ambiente</span>
+                <input type="range" id="noiseGateSlider" min="0" max="100" step="5" value="25" aria-label="Filtro de ruído e distância do microfone" />
+                <span class="volume-value" id="noiseGateValue">25%</span>
+              </div>
+
+              <div class="mic-device-row">
+                <span class="volume-label">Microfone</span>
+                <select id="micDeviceSelect" class="mic-select" aria-label="Selecionar microfone de entrada">
+                  <option value="">Padrão do Windows</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="refreshMicsBtn" title="Atualizar lista de microfones">↻</button>
+              </div>
+
+              <div class="mic-meter-row">
+                <div class="mic-meter-track" title="Nível ao vivo do microfone (barra roxa = filtro atual)">
+                  <div class="mic-meter-fill" id="micMeterFill"></div>
+                  <div class="mic-meter-gate" id="micMeterGate"></div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="calibrateNoiseBtn" title="Fique 2 segundos em silêncio para ajustar o filtro automaticamente ao ruído da sala">🎯 Calibrar (2s)</button>
+              </div>
+              <div class="mic-meter-status" id="micMeterStatus">Nível do microfone: aguardando sessão de voz...</div>
+            </div>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>👥 Biometria de Voz (Quem fala)</h3>
+          </div>
+          <div class="menu-card voice-id-card">
+            <div class="voice-id-top">
+              <span class="voice-speaker-badge" id="activeSpeakerBadge">🎙️ Aguardando cadastro de vozes</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="testVoiceIdBtn" title="Grava 3 segundos e mostra quem está falando com as notas de cada pessoa">🔍 Testar (3s)</button>
+            </div>
+
+            <form class="voice-enroll-form" id="enrollVoiceForm">
+              <input type="text" id="voiceProfileName" placeholder="Nome (ex: Evandro, Pyetro)" autocomplete="off" />
+              <select id="voiceProfileRole" class="mic-select" aria-label="Permissão do perfil de voz">
+                <option value="owner">👑 Dono (acesso total)</option>
+                <option value="child">🎮 Filho / Criança (modo seguro)</option>
+                <option value="family">🏠 Familiar (sem WhatsApp)</option>
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm" id="enrollVoiceBtn">🎙️ Gravar (4s)</button>
+            </form>
+
+            <label class="voice-id-toggle-row">
+              <input type="checkbox" id="voiceRejectUnknownToggle" />
+              <span>🔒 Bloquear vozes desconhecidas / YouTube ANTES de responder (pré-envio)</span>
+            </label>
+
+            <label class="voice-id-toggle-row">
+              <input type="checkbox" id="nearFieldMicToggle" />
+              <span>🎯 Modo sem ganho automático (desliga AGC — use só se o microfone estiver bem perto da boca)</span>
+            </label>
+
+            <label class="voice-id-toggle-row">
+              <input type="checkbox" id="systemAudioCancelToggle" checked />
+              <span>🔇 Cancelar áudio do PC / YouTube em tempo real (Loopback WASAPI)</span>
+            </label>
+
+            <div class="gate-row" style="margin-top: 4px;">
+              <span class="volume-label" title="Quanto maior, mais rigoroso para separar vozes (Evandro vs Pyetro vs YouTube)">Rigor biometria</span>
+              <input type="range" id="voiceThresholdSlider" min="42" max="72" step="2" value="54" aria-label="Rigor da biometria de voz" />
+              <span class="volume-value" id="voiceThresholdValue">54%</span>
+            </div>
+
+            <div class="mic-meter-status" id="sysAudioStatusBadge">🔇 Filtro Anti-YouTube: aguardando sessão de voz...</div>
+            <div class="mic-meter-status" id="voiceIdStatusText">Cadastre sua voz e a do Pyetro (4s falando normalmente) para o Tattoo separar quem fala.</div>
+            <ul class="voice-profiles-list" id="voiceProfilesList"></ul>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>📋 Inteligência de Clipboard (Texto Copiado)</h3>
+          </div>
+          <div class="menu-card">
+            <div class="controls-bar">
+              <button type="button" class="btn btn-secondary btn-sm" id="clipTranslateBtn">🌐 Traduzir copiado</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="clipSummarizeBtn">📝 Resumir</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="clipExplainBtn">💡 Explicar</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="clipFixBtn">✍️ Corrigir</button>
+            </div>
+            <div class="mic-meter-status" id="clipIntelResult" style="margin-top: 6px;">Copie qualquer texto (Ctrl+C) e clique acima ou peça por voz.</div>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>⚡ IA Local CPU (Indra OCR + Pocket TTS)</h3>
+          </div>
+          <div class="menu-card">
+            <div class="controls-bar" style="margin-bottom: 6px;">
+              <button type="button" class="btn btn-primary btn-sm" id="localOcrScreenBtn" title="Lê a tela/boleto/Pix 100% offline na CPU com Indra OCR e copia o código">🧾 Ler Boleto/Tela (Indra OCR)</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="localTtsTestBtn" title="Testa a voz neural local PT-BR do Kyutai Pocket TTS">🗣️ Testar Pocket TTS</button>
+            </div>
+            <div class="mic-device-row" style="margin-bottom: 6px;">
+              <span class="volume-label">Voz local</span>
+              <select id="pocketTtsVoiceSelect" class="mic-select" aria-label="Voz local Pocket TTS">
+                <option value="rafael">Rafael (PT-BR Nativo · Recomendado)</option>
+                <option value="estelle">Estelle (Feminina suave)</option>
+                <option value="lola">Lola (Feminina expressiva)</option>
+                <option value="marius">Marius (Masculina clara)</option>
+                <option value="cosette">Cosette (Feminina clara)</option>
+                <option value="alba">Alba (Feminina natural)</option>
+                <option value="jean">Jean (Masculina grave)</option>
+              </select>
+            </div>
+            <label class="voice-id-toggle-row">
+              <input type="checkbox" id="usePocketTtsTranslatorToggle" checked />
+              <span>🎮 Usar Pocket TTS (voz natural PT-BR) no Tradutor de Jogos do Pyetro</span>
+            </label>
+            <div class="mic-meter-status" id="localAiStatusText" style="margin-top: 6px;">Indra OCR (boletos/PDFs offline) e Pocket TTS (voz PT-BR CPU) prontos.</div>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>⚡ Comandos Rápidos</h3>
+          </div>
+          <div class="quick-prompts menu-quick-prompts">
+            <div class="chips">
+              <button class="chip" data-prompt="O que você está vendo na minha tela agora?">👁️ O que está na tela?</button>
+              <button class="chip" data-prompt="Bom dia, Tattoo! Faz o meu briefing diário com clima, tarefas, lembretes, WhatsApp e saúde do PC.">☀️ Briefing do dia</button>
+              <button class="chip" data-prompt="Resume o último PDF ou documento que eu baixei.">📄 Resumir último PDF</button>
+              <button class="chip" data-prompt="Extrai e copia o boleto, chave Pix ou código que está visível na minha tela agora.">🔎 Copiar boleto/Pix</button>
+              <button class="chip" data-prompt="Escuta e resume o último áudio recebido na conversa aberta do WhatsApp.">🎧 Resumir áudio WhatsApp</button>
+              <button class="chip" data-prompt="Lê minhas mensagens não lidas do WhatsApp.">💬 Ler WhatsApp</button>
+              <button class="chip" data-prompt="Pede para o Antigravity listar os projetos que existem na minha pasta de trabalho.">Ver projetos</button>
+              <button class="chip" data-prompt="Quais são minhas tarefas pendentes hoje?">Minhas tarefas</button>
+              <button class="chip" data-prompt="Faz um auto diagnóstico completo de todos os seus sistemas agora.">🩺 Auto-diagnóstico</button>
+              <button class="chip" data-prompt="O que está escrito na tela agora? Traduz pra mim.">Ler e traduzir tela</button>
+            </div>
+          </div>
+
+          <div class="section-header" style="margin-top: 16px;">
+            <h3>📡 Diagnóstico &amp; Eventos ao Vivo</h3>
+          </div>
+          <div class="menu-card live-diag-card">
+            <div class="live-diag-status" id="liveDiagStatus">Sessão Live: aguardando conexão</div>
+            <ul class="live-diag-log" id="liveDiagLog">
+              <li>Aguardando eventos da sessão...</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Configurações do Assistente</h2>
+        <button class="icon-btn" id="closeSettingsBtn" aria-label="Fechar">✕</button>
+      </div>
+
+      <form class="modal-body" id="settingsForm">
+        <div class="field">
+          <label for="apiKeyInput">Chave da Gemini API (Google AI Studio)</label>
+          <input type="password" id="apiKeyInput" placeholder="Cole aqui sua chave (AIza...)" autocomplete="off" />
+          <p class="field-help">
+            Gere em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> com sua conta Google AI Pro. Fica salva apenas no seu PC.
+          </p>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="assistantNameInput">Nome do assistente</label>
+            <input type="text" id="assistantNameInput" value="Tattoo" maxlength="40" />
+          </div>
+
+          <div class="field">
+            <label for="voiceSelect">Voz em português</label>
+            <select id="voiceSelect">
+              <optgroup label="Masculinas">
+                <option value="Puck">Puck — Animada e jovem</option>
+                <option value="Charon">Charon — Calma e informativa</option>
+                <option value="Fenrir">Fenrir — Energética e marcante</option>
+                <option value="Orus">Orus — Firme e executiva</option>
+                <option value="Alnilam">Alnilam — Firme e grave médio</option>
+                <option value="Enceladus">Enceladus — Suave e aveludada</option>
+                <option value="Algenib">Algenib — Grave e encorpada</option>
+                <option value="Iapetus">Iapetus — Clara e nítida</option>
+                <option value="Umbriel">Umbriel — Tranquila e descontraída</option>
+                <option value="Algieba">Algieba — Fluida e suave</option>
+                <option value="Rasalgethi">Rasalgethi — Informativa e técnica</option>
+                <option value="Schedar">Schedar — Equilibrada e estável</option>
+                <option value="Achird">Achird — Amigável e acessível</option>
+                <option value="Zubenelgenubi">Zubenelgenubi — Casual e natural</option>
+                <option value="Sadachbia">Sadachbia — Viva e dinâmica</option>
+                <option value="Sadaltager">Sadaltager — Experiente e sábia</option>
+              </optgroup>
+              <optgroup label="Femininas">
+                <option value="Zephyr">Zephyr — Brilhante e clara</option>
+                <option value="Aoede">Aoede — Leve e natural</option>
+                <option value="Kore">Kore — Firme e decisiva</option>
+                <option value="Leda">Leda — Jovem e expressiva</option>
+                <option value="Sulafat">Sulafat — Calorosa e envolvente</option>
+                <option value="Gacrux">Gacrux — Madura e segura</option>
+                <option value="Achernar">Achernar — Macia e acolhedora</option>
+                <option value="Vindemiatrix">Vindemiatrix — Gentil e delicada</option>
+                <option value="Callirrhoe">Callirrhoe — Descontraída e leve</option>
+                <option value="Autonoe">Autonoe — Brilhante e calorosa</option>
+                <option value="Despina">Despina — Suave e fluida</option>
+                <option value="Erinome">Erinome — Clara e articulada</option>
+                <option value="Laomedeia">Laomedeia — Animada e otimista</option>
+                <option value="Pulcherrima">Pulcherrima — Direta e objetiva</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="modelSelect">Modelo de Voz (Gemini Live)</label>
+            <select id="modelSelect">
+              <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview (Motor Mark-LVII — Recomendado)</option>
+              <option value="gemini-2.5-flash-native-audio-preview-12-2025">gemini-2.5-flash-native-audio (Fallback Clássico)</option>
+              <option value="gemini-4-live">gemini-4-live (Experimental)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="agModelSelect">Modelo do Agente Antigravity</label>
+            <select id="agModelSelect">
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Rápido e Estável — Recomendado)</option>
+              <option value="gemini-3.5-flash">gemini-3.5-flash (Equilibrado)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4)</option>
+              <option value="gemini-4-neon">gemini-4-neon (Avançado)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="agWorkspaceInput">Pasta de trabalho do Antigravity (Workspace)</label>
+          <input type="text" id="agWorkspaceInput" placeholder="C:\Users\Tattoo\.gemini\antigravity\scratch" />
+          <p class="field-help">Pasta onde o Antigravity pode ler, criar arquivos e trabalhar quando você pedir por voz.</p>
+        </div>
+
+        <div class="llm-settings-box">
+          <div class="field-row">
+            <div class="field">
+              <label for="brainProviderSelect">🧠 Provedor do Cérebro (Multi-LLM)</label>
+              <select id="brainProviderSelect">
+                <option value="gemini">Google Gemini (Padrão)</option>
+                <option value="ollama">Ollama (Local Offline)</option>
+                <option value="lmstudio">LM Studio (Local Offline)</option>
+                <option value="openai">OpenAI (GPT)</option>
+                <option value="groq">Groq (Ultra-rápido)</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="openrouter">OpenRouter</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="customLlmModelInput">Modelo custom / local</label>
+              <input type="text" id="customLlmModelInput" placeholder="Ex: qwen2.5:7b, gpt-4o-mini..." />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="customLlmBaseUrlInput">Base URL (OpenAI-compat)</label>
+              <input type="text" id="customLlmBaseUrlInput" placeholder="http://127.0.0.1:11434/v1" />
+            </div>
+            <div class="field">
+              <label for="customLlmApiKeyInput">API Key custom (opcional p/ local)</label>
+              <input type="password" id="customLlmApiKeyInput" placeholder="sk-... (vazio para Ollama)" autocomplete="off" />
+            </div>
+          </div>
+          <div class="field checkbox-field" style="margin-bottom: 6px;">
+            <label>
+              <input type="checkbox" id="fallbackLlmToggle" />
+              <span>Ativar fallback automático offline (ex: cair para Ollama se Gemini ficar fora do ar)</span>
+            </label>
+          </div>
+          <div class="inline-add-form">
+            <select id="fallbackLlmProviderSelect" style="flex:1;">
+              <option value="ollama">Fallback: Ollama (127.0.0.1:11434)</option>
+              <option value="lmstudio">Fallback: LM Studio (127.0.0.1:1234)</option>
+              <option value="groq">Fallback: Groq</option>
+              <option value="openai">Fallback: OpenAI</option>
+              <option value="deepseek">Fallback: DeepSeek</option>
+              <option value="openrouter">Fallback: OpenRouter</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="testLlmBtn">🔌 Testar LLM</button>
+          </div>
+          <div class="mic-meter-status" id="testLlmResult" style="margin-top: 6px;"></div>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="startWithWindowsToggle" checked />
+            <span>Iniciar automaticamente junto com o Windows</span>
+          </label>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="soundEffectsToggle" checked />
+            <span>Sinais sonoros suaves ao ativar voz ou concluir ações</span>
+          </label>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="agLiveNarrateToggle" checked />
+            <span>Narrar em voz alta em tempo real o trabalho do Antigravity</span>
+          </label>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="waConfirmBeforeSendToggle" />
+            <span>Confirmar em voz alta antes de enviar mensagens ou áudios no WhatsApp</span>
+          </label>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="proactiveMonitorToggle" checked />
+            <span>Monitor proativo (detectar jogos pro Pyetro e avisos de RAM/disco críticos)</span>
+          </label>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="autoLiveVisionSettingsToggle" checked />
+            <span>Olhos em tempo real (ver monitor automaticamente ao iniciar a voz)</span>
+          </label>
+        </div>
+
+        <div class="field checkbox-field">
+          <label>
+            <input type="checkbox" id="googleSearchToggle" />
+            <span>Ativar busca Google extra na voz (desative se der erro de cota; o Antigravity já pesquisa na web)</span>
+          </label>
+        </div>
+
+        <div class="field">
+          <label for="systemPromptInput">Personalidade e instruções</label>
+          <textarea id="systemPromptInput" rows="4"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="cancelSettingsBtn">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar configurações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <canvas id="screenCanvas" class="hidden"></canvas>
+  <canvas id="visionDiffCanvas" class="hidden"></canvas>
+  <script type="module" src="/app.js?v=67"></script>
+</body>
+</html>

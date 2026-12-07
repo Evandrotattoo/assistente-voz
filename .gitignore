@@ -1,0 +1,32 @@
+# Segredos e configuracoes locais
+config.json
+.env
+.env.*
+remote_bots.json
+mcp_servers.json
+whatsapp_remote.json
+
+# Dados de runtime e historico local
+data.json
+autonomy_data.json
+autonomy_engine_data.json
+history.json
+ag_live_feed.json
+voice_profiles.json
+undo_history.json
+research_jobs.json
+canonical_flows.json
+screen_timeline.json
+live_debug.jsonl
+reports/
+chrome-cdp-profile/
+
+# Dependencias, ferramentas externas e builds
+node_modules/
+dist/
+tools/
+.venv/
+.venv-mcp/
+__pycache__/
+*.pyc
+*.log
