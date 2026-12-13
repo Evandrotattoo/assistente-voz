@@ -30,6 +30,8 @@ import { createLearnedRulesAndSkills } from './learned_rules.mjs';
 import { createCrewAndSentinels } from './crew_subagents.mjs';
 import { createRemoteBotsManager } from './remote_bots.mjs';
 import { DEFAULT_CUSTOM_WORDS, cleanSpokenTranscript, proofreadPortuguese } from './text_quality.mjs';
+import { checkSafeReadPath, checkSafeWritePath, redactSensitiveValue } from './safety_guard.mjs';
+import { createEdgeTtsManager } from './edge_tts.mjs';
 
 // Crucial: Electron spawns server.mjs with ELECTRON_RUN_AS_NODE=1.
 // Remove it right after startup so Electron apps opened by Tattoo (Antigravity, VS Code, Discord, etc.) launch their GUI normally!
@@ -59,12 +61,15 @@ let debugTraceWriteChain = Promise.resolve();
 let debugTraceTotalCount = 0;
 
 function recordDebugTrace(source, event, detail = {}) {
+  const safeDetail = redactSensitiveValue(
+    detail && typeof detail === 'object' ? detail : { value: String(detail || '') }
+  );
   const entry = {
     ts: new Date().toISOString(),
     time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
     source: String(source || 'server'),
     event: String(event || 'log'),
-    detail: detail && typeof detail === 'object' ? detail : { value: String(detail || '') }
+    detail: safeDetail
   };
   liveDebugEvents.push(entry);
   debugTraceTotalCount += 1;
@@ -121,6 +126,7 @@ const DEFAULT_CONFIG = {
   micDeviceId: '',
   soundEffects: true,
   agLiveNarrate: true,
+  agFocusMode: false,
   waAutoRead: true,
   waConfirmBeforeSend: false,
   proactiveMonitor: true,
@@ -175,6 +181,14 @@ const NATIVE_APP_ALIASES = {
   settings: { target: 'ms-settings:', label: 'Configurações do Windows' },
   terminal: { target: 'powershell.exe', label: 'Terminal PowerShell' },
   powershell: { target: 'powershell.exe', label: 'Terminal PowerShell' },
+  cmd: { target: 'cmd.exe', label: 'Prompt de Comando' },
+  'prompt de comando': { target: 'cmd.exe', label: 'Prompt de Comando' },
+  'gerenciador de tarefas': { target: 'taskmgr.exe', label: 'Gerenciador de Tarefas' },
+  'gerenciador de aplicativos': { target: 'taskmgr.exe', label: 'Gerenciador de Tarefas' },
+  'task manager': { target: 'taskmgr.exe', label: 'Gerenciador de Tarefas' },
+  taskmgr: { target: 'taskmgr.exe', label: 'Gerenciador de Tarefas' },
+  'painel de controle': { target: 'control.exe', label: 'Painel de Controle' },
+  'control panel': { target: 'control.exe', label: 'Painel de Controle' },
   captura: { target: 'ms-screenclip:', label: 'Ferramenta de Captura' },
   antigravity: {
     target: path.join(process.env.LOCALAPPDATA || '', 'Programs', 'antigravity', 'Antigravity.exe'),
@@ -664,6 +678,12 @@ const localStt = createLocalSttManager({
   onLog: (source, event, detail) => recordDebugTrace(source, event, detail)
 });
 
+const edgeTts = createEdgeTtsManager({
+  defaultVoice: 'pt-BR-AntonioNeural',
+  defaultRate: '+6%',
+  onLog: (source, event, detail) => recordDebugTrace(source, event, detail)
+});
+
 async function proofreadOutgoingText(text, context = 'message', { enableAi = true } = {}) {
   const cfg = getConfig();
   const tq = cfg.textQuality || {};
@@ -976,6 +996,11 @@ const CLOSE_APP_ALIASES = {
   word: ['winword'],
   excel: ['excel'],
   powerpoint: ['powerpnt'],
+  antigravity: ['antigravity'],
+  antigravidade: ['antigravity'],
+  'anti gravity': ['antigravity'],
+  'gerenciador de tarefas': ['taskmgr'],
+  'task manager': ['taskmgr'],
   teams: ['ms-teams', 'teams'],
   steam: ['steam'],
   terminal: ['windowsterminal', 'powershell', 'cmd'],
@@ -1014,16 +1039,15 @@ const PROTECTED_PROCESSES = new Set([
   'node'
 ]);
 
-function listOpenAppsWindows() {
+function listOpenAppsWindows(query = '') {
+  const q = cleanAppQuery(query || '').replace(/\s+/g, '');
   return new Promise((resolve) => {
+    const ps = q
+      ? `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $q='${q.replace(/'/g, "''")}'; Get-Process | Where-Object { ($_.ProcessName -replace '[^a-zA-Z0-9]','').ToLowerInvariant().Contains($q) -or ($_.MainWindowTitle -and ($_.MainWindowTitle -replace '[^a-zA-Z0-9]','').ToLowerInvariant().Contains($q)) } | Select-Object Id, ProcessName, MainWindowTitle | ConvertTo-Json -Compress`
+      : '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Process | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Trim().Length -gt 0 } | Select-Object Id, ProcessName, MainWindowTitle | ConvertTo-Json -Compress';
     execFile(
       'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Process | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Trim().Length -gt 0 } | Select-Object Id, ProcessName, MainWindowTitle | ConvertTo-Json -Compress'
-      ],
+      ['-NoProfile', '-NonInteractive', '-Command', ps],
       { timeout: 8000, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err || !stdout || !stdout.trim()) {
@@ -1074,6 +1098,7 @@ function Norm([string]$s) {
 }
 
 $q = $env:AURA_CLOSE_QUERY
+$qNoSpace = ($q -replace '\s+', '')
 $aliases = @()
 if ($env:AURA_CLOSE_ALIASES) { $aliases = $env:AURA_CLOSE_ALIASES.Split(',') | Where-Object { $_ } }
 $tokens = @()
@@ -1085,6 +1110,7 @@ $matched = @()
 $openTitles = @()
 foreach ($p in $all) {
   $pn = $p.ProcessName.ToLowerInvariant()
+  $pnNoSpace = ($pn -replace '[^a-z0-9]', '')
   if ($protected -contains $pn) { continue }
   $title = ''
   try { if ($p.MainWindowTitle) { $title = Norm $p.MainWindowTitle } } catch {}
@@ -1097,9 +1123,9 @@ foreach ($p in $all) {
 
   $hit = $false
   if ($aliases -contains $pn) { $hit = $true }
-  elseif ($pn -eq $q -or $pn.Contains($q)) { $hit = $true }
-  elseif ($title -and $title.Contains($q)) { $hit = $true }
-  elseif ($desc -and $desc.Contains($q)) { $hit = $true }
+  elseif ($pn -eq $q -or $pn.Contains($q) -or ($qNoSpace.Length -ge 3 -and $pnNoSpace.Contains($qNoSpace))) { $hit = $true }
+  elseif ($title -and ($title.Contains($q) -or ($qNoSpace.Length -ge 3 -and ($title -replace '[^a-z0-9]', '').Contains($qNoSpace)))) { $hit = $true }
+  elseif ($desc -and ($desc.Contains($q) -or ($qNoSpace.Length -ge 3 -and ($desc -replace '[^a-z0-9]', '').Contains($qNoSpace)))) { $hit = $true }
   elseif ($tokens.Count -gt 1) {
     $hay = "$pn $title $desc"
     $allOk = $true
@@ -1124,20 +1150,56 @@ $names = @($matched | Select-Object -ExpandProperty ProcessName -Unique)
 foreach ($p in $matched) {
   try { $null = $p.CloseMainWindow() } catch {}
 }
-Start-Sleep -Milliseconds 650
+Start-Sleep -Milliseconds 500
 foreach ($p in $matched) {
   try {
     if (-not $p.HasExited) {
       Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      $null = & taskkill.exe /PID $p.Id /T /F 2>$null
     }
   } catch {}
 }
+foreach ($n in $names) {
+  if ($protected -notcontains $n.ToLowerInvariant()) {
+    try { $null = & taskkill.exe /IM "$n.exe" /T /F 2>$null } catch {}
+  }
+}
+
+# Poll up to 1200ms (returns immediately once all matched processes exit)
+$stillAlive = @()
+for ($chk = 0; $chk -lt 6; $chk++) {
+  Start-Sleep -Milliseconds 200
+  $stillAlive = @()
+  $after = Get-Process -ErrorAction SilentlyContinue
+  foreach ($p in $after) {
+    $pn = $p.ProcessName.ToLowerInvariant()
+    if ($protected -contains $pn) { continue }
+    $pnNoSpace = ($pn -replace '[^a-z0-9]', '')
+    if (($names -contains $p.ProcessName) -or ($qNoSpace.Length -ge 3 -and $pnNoSpace.Contains($qNoSpace))) {
+      $stillAlive += $p
+    }
+  }
+  if ($stillAlive.Count -eq 0) { break }
+}
+
+if ($stillAlive.Count -gt 0) {
+  $stillNames = @($stillAlive | Select-Object -ExpandProperty ProcessName -Unique)
+  @{
+    ok = $false
+    status = 'AINDA_EM_EXECUCAO'
+    stillRunning = $stillNames
+    remainingCount = $stillAlive.Count
+    error = "Não consegui encerrar completamente ($($stillNames -join ', ')) — ele continua rodando no Gerenciador de Tarefas (pode exigir permissão de administrador ou ter um serviço do Windows reiniciando o processo)."
+  } | ConvertTo-Json -Compress
+  exit 0
+}
+
 @{
   ok = $true
   status = 'FECHADO_COM_SUCESSO'
   closed = $names
   count = $matched.Count
-  message = "Pronto! O aplicativo $($names -join ', ') foi fechado com sucesso."
+  message = "Confirmado: $($names -join ', ') foi encerrado e não está mais em execução."
 } | ConvertTo-Json -Compress
 `;
 
@@ -1573,6 +1635,430 @@ $bmp.Dispose()
   });
 }
 
+async function readActiveTabOrScreen({ query = '', focus = '', translate = false } = {}) {
+  const cfg = getConfig();
+  // 1. Try reading real DOM text directly from the Chrome tab via CDP (clean, full article text!)
+  try {
+    const tabRes = await cdpBrowser.readTabText(query || '', 5500);
+    const rawPageText = String(tabRes?.text || '').trim();
+    if (tabRes?.ok && rawPageText.length >= 60) {
+      const title = String(tabRes.title || '').trim();
+      const canUseLlm = Boolean(cfg.apiKey || (cfg.brainProvider && cfg.brainProvider !== 'gemini'));
+      if (canUseLlm) {
+        const prompt = translate
+          ? `Traduza fielmente para português do Brasil natural (pronto para ser lido em voz alta, sem markdown nem URLs) o conteúdo principal desta página web${title ? ` ("${title}")` : ''}` +
+            (focus ? `, focando em: ${focus}` : '') +
+            `. Remova menus de navegação, avisos de cookies e rodapés, preservando o texto principal:\n\n${rawPageText.slice(0, 4800)}`
+          : `Extraia e limpe para leitura em voz alta (em português, sem markdown, sem menus de navegação, sem avisos de cookies e sem URLs) o conteúdo textual principal desta página web${title ? ` ("${title}")` : ''}` +
+            (focus ? `, focando em: ${focus}` : '') +
+            `. Preserve o texto real em vez de resumir em 1 frase curta (se o texto estiver em outro idioma, traduza naturalmente para português do Brasil):\n\n${rawPageText.slice(0, 4800)}`;
+        const aiRes = await llmProviders.generateText(prompt, { temperature: 0.15, maxTokens: 1100 }).catch(() => null);
+        const cleaned = String(aiRes?.text || '').replace(/[*_`#]/g, '').trim();
+        if (aiRes?.ok && cleaned.length >= 20) {
+          return {
+            ok: true,
+            readAloud: true,
+            source: 'chrome_cdp',
+            title,
+            url: tabRes.url || '',
+            text: cleaned,
+            message: cleaned
+          };
+        }
+      }
+      const fallbackText = rawPageText.replace(/\s+/g, ' ').trim().slice(0, 3500);
+      return {
+        ok: true,
+        readAloud: true,
+        source: 'chrome_cdp',
+        title,
+        url: tabRes.url || '',
+        text: fallbackText,
+        message: fallbackText
+      };
+    }
+  } catch {}
+
+  // 2. Fallback seamlessly to fresh screen vision reading (works for Vivaldi, Edge, Firefox, PDFs, Antigravity, games!)
+  return await autonomy.readScreenTextAloud({
+    focus: focus || query || '',
+    translateToPtBr: Boolean(translate)
+  });
+}
+
+// --- Native Windows Printing (.NET System.Drawing.Printing + Shell Print Verb) ---
+function listWindowsPrinters() {
+  return new Promise((resolve) => {
+    const script = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+$ps = New-Object System.Drawing.Printing.PrinterSettings
+$list = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters)
+@{
+  ok = $true
+  defaultPrinter = [string]$ps.PrinterName
+  isValid = [bool]$ps.IsValid
+  printers = $list
+} | ConvertTo-Json -Depth 3 -Compress
+`;
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { timeout: 8000, windowsHide: true, encoding: 'utf8' },
+      (err, stdout, stderr) => {
+        if (err || !stdout) {
+          resolve({
+            ok: false,
+            defaultPrinter: '',
+            printers: [],
+            error: `Não consegui consultar as impressoras do Windows: ${(stderr || err?.message || '').trim().slice(0, 140)}`
+          });
+          return;
+        }
+        try {
+          const line = stdout.trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{'));
+          const parsed = line ? JSON.parse(line) : null;
+          const printers = Array.isArray(parsed?.printers)
+            ? parsed.printers
+            : parsed?.printers
+              ? [String(parsed.printers)]
+              : [];
+          const def = String(parsed?.defaultPrinter || printers[0] || '');
+          resolve({
+            ok: true,
+            defaultPrinter: def,
+            isValid: Boolean(parsed?.isValid),
+            printers,
+            message: printers.length
+              ? `Impressoras disponíveis: ${printers.join(', ')}. Padrão: ${def || printers[0]}.`
+              : 'Nenhuma impressora instalada encontrada no Windows.'
+          });
+        } catch {
+          resolve({ ok: false, defaultPrinter: '', printers: [], error: 'Erro ao ler a lista de impressoras.' });
+        }
+      }
+    );
+  });
+}
+
+function resolvePrintableFilePath({ file_path = '', filename = '', folder = '' } = {}) {
+  const folders = getKnownUserFolders();
+  const rawPath = String(file_path || '').trim().replace(/^["']|["']$/g, '');
+  if (rawPath) {
+    const directCandidates = [
+      rawPath,
+      path.join(folders.desktop, rawPath),
+      path.join(folders.downloads, rawPath),
+      path.join(folders.documents, rawPath),
+      path.join(folders.pictures, rawPath)
+    ];
+    for (const c of directCandidates) {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+        const guard = checkSafeReadPath(c);
+        if (!guard.safe) return { ok: false, error: guard.reason };
+        return { ok: true, fullPath: c, name: path.basename(c) };
+      }
+    }
+  }
+
+  const queryRaw = String(filename || (rawPath ? path.basename(rawPath) : '') || '').trim();
+  const normQuery = normalizeText(queryRaw);
+  const normFolder = normalizeText(folder || '');
+  const searchDirs = [];
+  if (normFolder.includes('desktop') || normFolder.includes('area')) searchDirs.push(folders.desktop);
+  else if (normFolder.includes('down')) searchDirs.push(folders.downloads);
+  else if (normFolder.includes('doc')) searchDirs.push(folders.documents);
+  else if (normFolder.includes('imag') || normFolder.includes('pic') || normFolder.includes('foto')) searchDirs.push(folders.pictures);
+  else searchDirs.push(folders.desktop, folders.downloads, folders.pictures, folders.documents);
+
+  const printableExts = new Set(['.png', '.jpg', '.jpeg', '.bmp', '.gif', '.tif', '.tiff', '.webp', '.svg', '.pdf', '.txt', '.docx', '.xlsx', '.rtf']);
+  const ignoredDirs = new Set(['node_modules', '.venv', '.git', '__pycache__', '.cache']);
+  const matches = [];
+
+  function walk(dir, depth = 0) {
+    if (!dir || depth > 2 || !fs.existsSync(dir)) return;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 2 && !ignoredDirs.has(entry.name.toLowerCase()) && !entry.name.startsWith('.')) {
+          walk(fullPath, depth + 1);
+        }
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!printableExts.has(ext)) continue;
+      if (!checkSafeReadPath(fullPath).safe) continue;
+      try {
+        const st = fs.statSync(fullPath);
+        if (st.size === 0) continue;
+        matches.push({ name: entry.name, norm: normalizeText(entry.name), fullPath, ext, mtimeMs: st.mtimeMs });
+      } catch {}
+    }
+  }
+
+  for (const d of searchDirs) walk(d, 0);
+
+  let picked = null;
+  if (normQuery) {
+    const tokens = normQuery.replace(/\.(png|jpg|jpeg|pdf|svg|bmp|webp)$/i, '').split(/[\s_-]+/).filter((t) => t.length >= 2);
+    const exact = matches.filter((m) => m.norm === normQuery || m.norm.includes(normQuery)).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (exact[0]) {
+      picked = exact[0];
+    } else if (tokens.length > 0) {
+      const scored = matches
+        .filter((m) => tokens.every((t) => m.norm.includes(t)))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      picked = scored[0] || null;
+    }
+  } else {
+    const imgs = matches.filter((m) => ['.png', '.jpg', '.jpeg', '.svg', '.pdf'].includes(m.ext)).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    picked = imgs[0] || matches.sort((a, b) => b.mtimeMs - a.mtimeMs)[0] || null;
+  }
+
+  if (!picked) {
+    return {
+      ok: false,
+      error: queryRaw
+        ? `Não encontrei o arquivo "${queryRaw}" na Área de Trabalho, Downloads, Imagens ou Documentos.`
+        : 'Não encontrei nenhum arquivo recente (PNG, JPG, SVG ou PDF) para imprimir.'
+    };
+  }
+  return { ok: true, fullPath: picked.fullPath, name: picked.name };
+}
+
+async function printFileWindows({ file_path = '', filename = '', folder = '', printer_name = '', copies = 1, dry_run = false } = {}) {
+  const resolved = resolvePrintableFilePath({ file_path, filename, folder });
+  if (!resolved.ok) return resolved;
+
+  const printerInfo = await listWindowsPrinters();
+  if (!printerInfo.ok || !printerInfo.printers.length) {
+    return { ok: false, error: printerInfo.error || 'Nenhuma impressora instalada encontrada no Windows.' };
+  }
+
+  const reqPrinter = normalizeText(printer_name || '');
+  let chosenPrinter = '';
+  if (reqPrinter) {
+    chosenPrinter =
+      printerInfo.printers.find((p) => normalizeText(p) === reqPrinter) ||
+      printerInfo.printers.find((p) => normalizeText(p).includes(reqPrinter)) ||
+      '';
+    if (!chosenPrinter) {
+      return {
+        ok: false,
+        printers: printerInfo.printers,
+        error: `Não encontrei a impressora "${printer_name}". Impressoras disponíveis: ${printerInfo.printers.join(', ')}.`
+      };
+    }
+  } else {
+    const nonPdfDefault =
+      printerInfo.defaultPrinter && !/microsoft print to pdf|onenote|xps|fax/i.test(printerInfo.defaultPrinter)
+        ? printerInfo.defaultPrinter
+        : printerInfo.printers.find((p) => !/microsoft print to pdf|onenote|xps|fax/i.test(p)) ||
+          printerInfo.defaultPrinter ||
+          printerInfo.printers[0];
+    chosenPrinter = nonPdfDefault;
+  }
+
+  const safeCopies = Math.max(1, Math.min(20, Math.round(Number(copies) || 1)));
+  let targetPath = resolved.fullPath;
+  let ext = path.extname(targetPath).toLowerCase();
+  let tempPngPath = '';
+
+  const directImageExts = new Set(['.png', '.jpg', '.jpeg', '.bmp', '.gif', '.tif', '.tiff']);
+  const convertToPngExts = new Set(['.svg', '.webp']);
+  const method = directImageExts.has(ext)
+    ? 'dotnet_print_document'
+    : convertToPngExts.has(ext)
+      ? 'convert_and_dotnet_print'
+      : 'windows_shell_print';
+
+  if (dry_run) {
+    return {
+      ok: true,
+      dryRun: true,
+      file: resolved.name,
+      path: targetPath,
+      printer: chosenPrinter,
+      copies: safeCopies,
+      method,
+      printers: printerInfo.printers,
+      message: `Simulação pronta: "${resolved.name}" será enviado para "${chosenPrinter}" (${safeCopies} cópia${safeCopies > 1 ? 's' : ''}) via ${method}.`
+    };
+  }
+
+  // Convert SVG/WebP to temporary high-res PNG via ImageMagick before printing with .NET PrintDocument
+  if (convertToPngExts.has(ext)) {
+    const pyBin = path.join(__dirname, '.venv-mcp', 'Scripts', 'python.exe');
+    const workerPath = path.join(__dirname, 'media_pro_worker.py');
+    tempPngPath = path.join(os.tmpdir(), `tattoo_print_${Date.now()}.png`);
+    if (fs.existsSync(pyBin) && fs.existsSync(workerPath)) {
+      await new Promise((resolve) => {
+        execFile(
+          pyBin,
+          [workerPath, '--op', 'magick_image', '--json', JSON.stringify({ mode: 'convert', inputPath: targetPath, outputPath: tempPngPath })],
+          { timeout: 15000, windowsHide: true, encoding: 'utf8' },
+          () => resolve()
+        );
+      });
+    }
+    if (fs.existsSync(tempPngPath) && fs.statSync(tempPngPath).size > 200) {
+      targetPath = tempPngPath;
+      ext = '.png';
+    }
+  }
+
+  if (directImageExts.has(ext)) {
+    const psScript = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+$filePath = $env:AURA_PRINT_FILE
+$printerName = $env:AURA_PRINT_PRINTER
+$copies = [int]$env:AURA_PRINT_COPIES
+if (-not (Test-Path -LiteralPath $filePath)) { throw "Arquivo nao encontrado: $filePath" }
+$img = [System.Drawing.Image]::FromFile($filePath)
+try {
+  $doc = New-Object System.Drawing.Printing.PrintDocument
+  $doc.DocumentName = [System.IO.Path]::GetFileName($filePath)
+  $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+  if ($printerName) { $doc.PrinterSettings.PrinterName = $printerName }
+  if (-not $doc.PrinterSettings.IsValid) { throw "Impressora invalida ou offline: $($doc.PrinterSettings.PrinterName)" }
+  $doc.PrinterSettings.Copies = [int16]([math]::Max(1, [math]::Min(20, $copies)))
+  if ($img.Width -gt $img.Height) { $doc.DefaultPageSettings.Landscape = $true }
+  $doc.add_PrintPage({
+    param($sender, $e)
+    $bounds = $e.MarginBounds
+    $ratioX = $bounds.Width / [double]$img.Width
+    $ratioY = $bounds.Height / [double]$img.Height
+    $ratio = [math]::Min($ratioX, $ratioY)
+    $drawW = [int]([math]::Round($img.Width * $ratio))
+    $drawH = [int]([math]::Round($img.Height * $ratio))
+    $drawX = $bounds.Left + [int](($bounds.Width - $drawW) / 2)
+    $drawY = $bounds.Top + [int](($bounds.Height - $drawH) / 2)
+    $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $e.Graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $e.Graphics.DrawImage($img, $drawX, $drawY, $drawW, $drawH)
+    $e.HasMorePages = $false
+  })
+  $doc.Print()
+  $usedPrinter = [string]$doc.PrinterSettings.PrinterName
+  $doc.Dispose()
+  @{ ok = $true; printer = $usedPrinter; copies = $copies; method = 'dotnet_print_document' } | ConvertTo-Json -Compress
+} finally {
+  $img.Dispose()
+}
+`;
+    const res = await new Promise((resolve) => {
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', psScript],
+        {
+          timeout: 25000,
+          windowsHide: true,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            AURA_PRINT_FILE: targetPath,
+            AURA_PRINT_PRINTER: chosenPrinter,
+            AURA_PRINT_COPIES: String(safeCopies)
+          }
+        },
+        (err, stdout, stderr) => {
+          if (err) {
+            resolve({
+              ok: false,
+              error: `Falha ao enviar para a impressora "${chosenPrinter}": ${(stderr || err?.message || '').trim().slice(0, 180)}`
+            });
+            return;
+          }
+          const line = String(stdout || '').trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{'));
+          try {
+            const parsed = line ? JSON.parse(line) : { ok: true, printer: chosenPrinter, copies: safeCopies };
+            resolve({
+              ...parsed,
+              ok: true,
+              file: resolved.name,
+              path: resolved.fullPath,
+              message: `Pronto! Enviei "${resolved.name}" direto para a impressora ${parsed.printer || chosenPrinter} (${safeCopies} cópia${safeCopies > 1 ? 's' : ''}).`
+            });
+          } catch {
+            resolve({
+              ok: true,
+              file: resolved.name,
+              path: resolved.fullPath,
+              printer: chosenPrinter,
+              copies: safeCopies,
+              message: `Pronto! Enviei "${resolved.name}" direto para a impressora ${chosenPrinter}.`
+            });
+          }
+        }
+      );
+    });
+    if (tempPngPath) {
+      try { fs.unlinkSync(tempPngPath); } catch {}
+    }
+    return res;
+  }
+
+  // PDF, TXT, DOCX, XLSX, etc. via Windows Shell Print / PrintTo verb
+  const shellScript = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$filePath = $env:AURA_PRINT_FILE
+$printerName = $env:AURA_PRINT_PRINTER
+if (-not (Test-Path -LiteralPath $filePath)) { throw "Arquivo nao encontrado: $filePath" }
+try {
+  if ($printerName) {
+    Start-Process -FilePath $filePath -Verb PrintTo -ArgumentList ('"' + $printerName + '"') -WindowStyle Hidden
+  } else {
+    Start-Process -FilePath $filePath -Verb Print -WindowStyle Hidden
+  }
+} catch {
+  Start-Process -FilePath $filePath -Verb Print -WindowStyle Hidden
+}
+@{ ok = $true; printer = $printerName; method = 'windows_shell_print' } | ConvertTo-Json -Compress
+`;
+  return await new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', shellScript],
+      {
+        timeout: 15000,
+        windowsHide: true,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          AURA_PRINT_FILE: targetPath,
+          AURA_PRINT_PRINTER: chosenPrinter
+        }
+      },
+      (err, _stdout, stderr) => {
+        if (err) {
+          resolve({
+            ok: false,
+            error: `Não consegui imprimir "${resolved.name}" na impressora "${chosenPrinter}": ${(stderr || err?.message || '').trim().slice(0, 160)}`
+          });
+          return;
+        }
+        resolve({
+          ok: true,
+          file: resolved.name,
+          path: resolved.fullPath,
+          printer: chosenPrinter,
+          copies: safeCopies,
+          method: 'windows_shell_print',
+          message: `Pronto! Enviei "${resolved.name}" para a fila de impressão da ${chosenPrinter}.`
+        });
+      }
+    );
+  });
+}
+
 // --- Windows Folder & File Organization Autonomy ---
 const USER_HOME = process.env.USERPROFILE || path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -1625,7 +2111,10 @@ const PROTECTED_DIR_PREFIXES = [
 
 function isProtectedFilePath(targetPath) {
   const lower = path.resolve(targetPath).toLowerCase();
-  return PROTECTED_DIR_PREFIXES.some((p) => lower === p || lower.startsWith(p + '\\'));
+  if (PROTECTED_DIR_PREFIXES.some((p) => lower === p || lower.startsWith(p + '\\'))) {
+    return true;
+  }
+  return !checkSafeWritePath(targetPath).safe;
 }
 
 function resolveFolderPath(rawInput, allowCreateTarget = false) {
@@ -2559,56 +3048,66 @@ async function performWebSearch(query, openInBrowser = false) {
   // 1. Live Google Search via Gemini Search Grounding (if available on user's API plan)
   const cfg = getConfig();
   if (cfg.apiKey && Date.now() >= geminiGroundingQuotaBlockedUntil) {
-    try {
-      const searchModel = cfg.brainModel || 'gemini-3.5-flash-lite';
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(searchModel)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tools: [{ google_search: {} }],
-          generationConfig: {
-            thinkingConfig: { thinkingBudget: 0 }
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `Pesquise na web agora e responda em português do Brasil de forma objetiva, atualizada e natural (3 a 5 frases curtas, sem markdown, ideal para falar em voz alta): ${q}`
-                }
-              ]
-            }
-          ]
-        }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (res.status === 429) {
-        // Free-tier grounding quota exhausted: skip for 30 min so searches stay instant via free live web sources!
-        geminiGroundingQuotaBlockedUntil = Date.now() + 30 * 60 * 1000;
-      } else if (res.ok) {
-        const data = await res.json();
-        const answer = (data?.candidates?.[0]?.content?.parts || [])
-          .filter((p) => p && typeof p.text === 'string' && !p.thought)
-          .map((p) => p.text)
-          .join(' ')
-          .replace(/[*_`#]/g, '')
-          .trim();
-        if (answer && answer.length > 20) {
-          return {
-            ok: true,
-            status: 'PESQUISA_CONCLUIDA',
-            via: `google_search:${searchModel}`,
-            query: q,
-            answer: answer.slice(0, 2600),
-            message: answer.slice(0, 2600),
-            openedBrowser: Boolean(openInBrowser),
-            url: googleUrl
-          };
+    const searchModels = Array.from(
+      new Set([cfg.brainModel, 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-latest'].filter(Boolean))
+    );
+    for (const searchModel of searchModels) {
+      try {
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(searchModel)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tools: [{ google_search: {} }],
+            generationConfig: {
+              thinkingConfig: { thinkingBudget: 0 }
+            },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: `Pesquise na web agora e responda em português do Brasil de forma objetiva, atualizada e natural (3 a 5 frases curtas, sem markdown, ideal para falar em voz alta): ${q}`
+                  }
+                ]
+              }
+            ]
+          }),
+          signal: AbortSignal.timeout(8000)
+        });
+        if (res.status === 429) {
+          // Free-tier grounding quota exhausted: skip for 30 min so searches stay instant via free live web sources!
+          geminiGroundingQuotaBlockedUntil = Date.now() + 30 * 60 * 1000;
+          break;
         }
+        if (res.status === 404 || res.status === 500 || res.status === 503) {
+          continue;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          const answer = (data?.candidates?.[0]?.content?.parts || [])
+            .filter((p) => p && typeof p.text === 'string' && !p.thought)
+            .map((p) => p.text)
+            .join(' ')
+            .replace(/[*_`#]/g, '')
+            .trim();
+          if (answer && answer.length > 20) {
+            return {
+              ok: true,
+              status: 'PESQUISA_CONCLUIDA',
+              via: `google_search:${searchModel}`,
+              query: q,
+              answer: answer.slice(0, 2600),
+              message: answer.slice(0, 2600),
+              openedBrowser: Boolean(openInBrowser),
+              url: googleUrl
+            };
+          }
+        }
+        break;
+      } catch {
+        // fall through cleanly to next model or free multi-source live search
       }
-    } catch {
-      // fall through cleanly to free multi-source live search
     }
   }
 
@@ -2969,19 +3468,35 @@ async function translateLinesFreeGoogle(texts) {
   return out;
 }
 
-const SERVER_GEMINI_LADDER = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
+const SERVER_GEMINI_LADDER = [
+  'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest'
+];
 
 async function callServerGeminiLadder(apiKey, bodyObj, timeoutMs = 18000) {
   let lastStatus = 0;
   for (const model of SERVER_GEMINI_LADDER) {
     try {
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(apiUrl, {
+      let res = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyObj),
         signal: AbortSignal.timeout(timeoutMs)
       });
+      if (res.status === 400 && bodyObj?.generationConfig?.thinkingConfig) {
+        const { thinkingConfig: _drop, ...cleanGenCfg } = bodyObj.generationConfig;
+        res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...bodyObj, generationConfig: cleanGenCfg }),
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+      }
       if (res.ok) return { ok: true, model, data: await res.json() };
       lastStatus = res.status;
       if (![404, 429, 500, 503].includes(res.status)) return { ok: false, status: res.status };
@@ -3307,6 +3822,7 @@ async function readSmartDocument({ filename = '', query = '', folder = '', focus
         continue;
       }
       if (!entry.isFile()) continue;
+      if (!checkSafeReadPath(fullPath).safe) continue;
       const ext = path.extname(entry.name).toLowerCase();
       if (!allowedExts.has(ext)) continue;
       try {
@@ -3340,6 +3856,11 @@ async function readSmartDocument({ filename = '', query = '', folder = '', focus
         ? `Não encontrei nenhum documento/PDF recente chamado "${filename || query}" em Downloads, Desktop ou Documentos.`
         : 'Não encontrei nenhum PDF ou documento recente em Downloads, Desktop ou Documentos.'
     };
+  }
+
+  const pickedGuard = checkSafeReadPath(picked.fullPath);
+  if (!pickedGuard.safe) {
+    return { ok: false, error: pickedGuard.reason };
   }
 
   const textExts = new Set(['.txt', '.md', '.csv', '.json', '.log']);
@@ -3571,6 +4092,102 @@ const knownGamePatterns = [
 const seenGameAlertTs = new Map();
 let lastPcHealthAlertTs = 0;
 let proactiveMonitorInFlight = false;
+const RAM_GUARD_THRESHOLD = 90;
+let lastRamGuardReclaim = null;
+let agPermWatchInFlight = false;
+let lastAgPermSig = '';
+let lastAgPermAlertTs = 0;
+
+async function checkAntigravityAuthorizationWatchdog({ notify = true } = {}) {
+  if (agPermWatchInFlight) return { ok: true, skipped: true };
+  agPermWatchInFlight = true;
+  try {
+    const res = await psWorker.run('check_antigravity_prompts', {}, 4500);
+    if (!res?.ok || !res.hasPrompt) {
+      if (res?.ok && !res.hasPrompt) {
+        lastAgPermSig = '';
+      }
+      return { ok: true, running: Boolean(res?.running), hasPrompt: false };
+    }
+    const now = Date.now();
+    const sig = String(res.signature || res.approveButtons?.join(',') || 'prompt');
+    const shouldAlert = notify && (sig !== lastAgPermSig || now - lastAgPermAlertTs > 45000);
+    if (shouldAlert) {
+      lastAgPermSig = sig;
+      lastAgPermAlertTs = now;
+      const hint = String(res.promptHint || '').trim();
+      const btns = Array.isArray(res.approveButtons) ? res.approveButtons.slice(0, 2).join(' / ') : 'Allow';
+      const alertText = hint
+        ? `O Antigravity está pedindo sua autorização agora: ${hint} (botões: ${btns}).`
+        : `O Antigravity está pedindo sua autorização na tela agora (botões: ${btns}).`;
+      appendAntigravityLiveEvent({
+        text: alertText,
+        type: 'permission',
+        speak: true,
+        tool: 'ag_permission_watchdog'
+      });
+      pushProactiveEvent('ag_permission', alertText, {
+        approveButtons: res.approveButtons || [],
+        denyButtons: res.denyButtons || [],
+        promptHint: hint
+      });
+      recordDebugTrace('ag_permission', 'detected', { sig: sig.slice(0, 80), btns });
+    }
+    return {
+      ok: true,
+      running: true,
+      hasPrompt: true,
+      alerted: shouldAlert,
+      approveButtons: res.approveButtons || [],
+      denyButtons: res.denyButtons || [],
+      promptHint: res.promptHint || ''
+    };
+  } catch (err) {
+    return { ok: false, hasPrompt: false, error: err?.message || String(err) };
+  } finally {
+    agPermWatchInFlight = false;
+  }
+}
+
+function getLoadedLocalAiWorkers() {
+  const loaded = [];
+  if (localOcr.getStatus().ready) loaded.push('Indra OCR');
+  if (localTts.getStatus().ready) loaded.push('Pocket TTS');
+  if (localStt.getStatus().ready) loaded.push('Whisper STT');
+  if (edgeTts.getStatus().ready) loaded.push('Edge Neural TTS');
+  return loaded;
+}
+
+function reclaimIdleLocalAiRam({ reason = 'manual' } = {}) {
+  const unloaded = [];
+  if (localOcr.getStatus().ready) {
+    localOcr.shutdown();
+    unloaded.push('Indra OCR');
+  }
+  if (localTts.getStatus().ready) {
+    localTts.shutdown();
+    unloaded.push('Pocket TTS');
+  }
+  if (localStt.getStatus().ready) {
+    localStt.shutdown();
+    unloaded.push('Whisper STT');
+  }
+  if (edgeTts.getStatus().ready) {
+    edgeTts.shutdown();
+    unloaded.push('Edge Neural TTS');
+  }
+  lastRamGuardReclaim = {
+    ts: new Date().toISOString(),
+    reason,
+    unloaded
+  };
+  recordDebugTrace('ram_guard', 'reclaim', { reason, unloaded });
+  const message =
+    unloaded.length > 0
+      ? `Pronto! Liberei a RAM descarregando os motores locais: ${unloaded.join(', ')}.`
+      : 'Todos os motores locais de IA (Indra OCR, Pocket TTS e Whisper) já estavam descarregados da RAM (0 MB).';
+  return { ok: true, unloaded, count: unloaded.length, message };
+}
 
 function pushProactiveEvent(kind, text, payload = null) {
   const ev = {
@@ -3609,12 +4226,26 @@ function startProactiveMonitor() {
         }
       }
 
-      if (now - lastPcHealthAlertTs > 30 * 60 * 1000) {
+      if (now - lastPcHealthAlertTs > 15 * 60 * 1000) {
         const pc = await autonomy.getSystemStatus();
         if (pc?.ok) {
-          if (pc.ramPercent >= 92) {
+          if (pc.ramPercent >= RAM_GUARD_THRESHOLD) {
             lastPcHealthAlertTs = now;
-            pushProactiveEvent('pc_alert', `Atenção: a memória RAM do PC chegou em ${pc.ramPercent}%. Quer que eu veja quais programas estão gastando mais?`);
+            const reclaim = reclaimIdleLocalAiRam({ reason: 'ram_guard_90' });
+            const topRes = await autonomy.getTopProcesses(3).catch(() => null);
+            const topNames = Array.isArray(topRes?.topProcesses)
+              ? topRes.topProcesses.slice(0, 3).map((p) => `${p.name} (${p.ramMB} MB)`).join(', ')
+              : '';
+            const freedNote =
+              reclaim.unloaded.length > 0
+                ? ` Já liberei automaticamente ${reclaim.unloaded.join(', ')}.`
+                : '';
+            const hogsNote = topNames ? ` Maiores consumos agora: ${topNames}.` : '';
+            pushProactiveEvent(
+              'pc_alert',
+              `Atenção: a memória RAM do PC chegou em ${pc.ramPercent}%.${freedNote}${hogsNote} Quer que eu feche algum processo pesado?`,
+              { ramPercent: pc.ramPercent, unloaded: reclaim.unloaded, topProcesses: topRes?.topProcesses || [] }
+            );
           } else if (typeof pc.diskCFreeGB === 'number' && pc.diskCFreeGB > 0 && pc.diskCFreeGB < 10) {
             lastPcHealthAlertTs = now;
             pushProactiveEvent('pc_alert', `Aviso rápido: o disco C está quase cheio, com apenas ${pc.diskCFreeGB} GB livres.`);
@@ -3627,6 +4258,15 @@ function startProactiveMonitor() {
       proactiveMonitorInFlight = false;
     }
   }, 35000);
+
+  // Lightweight Antigravity Authorization Watchdog (checks UIA permission prompts every 5.5s when Antigravity is open)
+  if (!process.env.TATTOO_DATA_DIR) {
+    setInterval(() => {
+      const cfg = getConfig();
+      if (cfg.agLiveNarrate === false) return;
+      checkAntigravityAuthorizationWatchdog({ notify: true }).catch(() => {});
+    }, 5500);
+  }
 }
 
 // --- Windows Power Controls (Shutdown, Restart, Cancel, Sleep, Lock) ---
@@ -3815,6 +4455,7 @@ function createTextFileInNotepad({ filename, content, folder = 'desktop', open_i
         });
         child.on('error', () => {});
         child.unref();
+        child.unref();
       } catch {
         // ignore launch error, file is already saved
       }
@@ -3857,6 +4498,10 @@ function readTextFileUser(filename, folder = 'desktop') {
 
   if (!fullPath || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
     return { ok: false, error: `Não encontrei o arquivo "${rawName}".` };
+  }
+  const readSafety = checkSafeReadPath(fullPath);
+  if (!readSafety.safe) {
+    return { ok: false, blocked: true, error: readSafety.reason };
   }
   try {
     const content = fs.readFileSync(fullPath, 'utf8');
@@ -3930,6 +4575,12 @@ function saveConfig(partial) {
     ...(typeof partial.model === 'string' && partial.model.trim()
       ? { model: partial.model.trim() }
       : {}),
+    ...(typeof partial.brainModel === 'string' && partial.brainModel.trim()
+      ? { brainModel: partial.brainModel.trim() }
+      : {}),
+    ...(typeof partial.hybridBrainMode === 'boolean'
+      ? { hybridBrainMode: partial.hybridBrainMode }
+      : {}),
     ...(typeof partial.antigravityModel === 'string' && partial.antigravityModel.trim()
       ? { antigravityModel: partial.antigravityModel.trim() }
       : {}),
@@ -3957,11 +4608,17 @@ function saveConfig(partial) {
     ...(typeof partial.systemAudioCancel === 'boolean'
       ? { systemAudioCancel: partial.systemAudioCancel }
       : {}),
+    ...(typeof partial.micDeviceId === 'string'
+      ? { micDeviceId: partial.micDeviceId.trim() }
+      : {}),
     ...(typeof partial.soundEffects === 'boolean'
       ? { soundEffects: partial.soundEffects }
       : {}),
     ...(typeof partial.agLiveNarrate === 'boolean'
       ? { agLiveNarrate: partial.agLiveNarrate }
+      : {}),
+    ...(typeof partial.agFocusMode === 'boolean'
+      ? { agFocusMode: partial.agFocusMode }
       : {}),
     ...(typeof partial.waAutoRead === 'boolean'
       ? { waAutoRead: partial.waAutoRead }
@@ -4279,6 +4936,34 @@ async function executeTool(name, args = {}) {
         computerAgent.cancel();
         return brainOrchestrator.cancel();
       }
+      if (['undo_last', 'desfazer', 'desfazer_ultima'].includes(act)) {
+        return undoManager.undoLast();
+      }
+      if (['free_ram', 'liberar_ram', 'limpar_ram', 'reclaim_ram'].includes(act)) {
+        const reclaim = reclaimIdleLocalAiRam({ reason: 'voice_command' });
+        const pc = await autonomy.getSystemStatus().catch(() => null);
+        return {
+          ...reclaim,
+          ramPercent: pc?.ramPercent ?? null,
+          message: `${reclaim.message}${pc?.ramPercent ? ` RAM atual do PC em ${pc.ramPercent}%.` : ''}`
+        };
+      }
+      if (['list_printers', 'printers', 'impressoras'].includes(act)) {
+        return await listWindowsPrinters();
+      }
+      if (['read_clipboard', 'ler_copiado', 'ler_clipboard'].includes(act)) {
+        const clipRes = await executeTool('pc_system', { action: 'read_clipboard' });
+        return { ...clipRes, readAloud: Boolean(clipRes?.ok) };
+      }
+      if (['shortcut', 'atalho', 'press_key', 'tecla'].includes(act)) {
+        const keyCombo = String(args.key || args.tecla || args.shortcut || (typeof val === 'string' ? val : '') || '').trim();
+        if (!keyCombo) return { ok: false, error: 'Informe qual atalho ou tecla pressionar (ex: ctrl+p, enter, esc).' };
+        return await autonomy.keyboardAction({
+          action: 'press_key',
+          key: keyCombo,
+          target_app: args.target_app || ''
+        });
+      }
       if (['next_tab', 'proxima_aba', 'mudar_aba', 'trocar_aba'].includes(act)) {
         return await autonomy.browserTabAction({ action: 'next', cdpBrowser });
       }
@@ -4326,13 +5011,60 @@ async function executeTool(name, args = {}) {
     case 'app_control': {
       const act = normalizeText(args.action || 'open');
       if (['close', 'fechar', 'encerrar'].includes(act)) return await executeTool('close_windows_app', { app_name: args.app_name || '' });
-      if (['list_open', 'list_running', 'abertos', 'listar_abertos'].includes(act)) return await executeTool('list_open_apps', {});
+      if (['list_open', 'list_running', 'abertos', 'listar_abertos'].includes(act)) return await executeTool('list_open_apps', { query: args.app_name || args.query || '' });
       if (['list_installed', 'instalados', 'listar_instalados'].includes(act)) return await executeTool('list_installed_apps', { query: args.app_name || args.query || '' });
       return await executeTool('open_windows_app', { app_name: args.app_name || '' });
     }
 
     case 'window_control': {
-      return await executeTool('control_window', { action: args.action || 'focus', app_name: args.app_name || '' });
+      const act = normalizeText(args.action || 'focus');
+      const appName = String(args.app_name || args.app || '').trim();
+      if (['app_volume', 'volume_app', 'volume'].includes(act)) {
+        const resVol = await psWorker.run('app_volume', {
+          app: appName,
+          percent: args.percent !== undefined ? Number(args.percent) : undefined,
+          mute: typeof args.mute === 'boolean' ? args.mute : undefined
+        }, 7000);
+        if (!resVol?.ok) return resVol || { ok: false, error: 'Não foi possível ajustar o volume do app.' };
+        if (resVol.sessions) {
+          return { ok: true, sessions: resVol.sessions, message: `Apps com áudio ativo: ${resVol.sessions.join(', ') || 'nenhum'}.` };
+        }
+        return {
+          ok: true,
+          ...resVol,
+          message: `Volume de ${resVol.app} ajustado para ${resVol.volumePercent}%${resVol.muted ? ' (mutado)' : ''}.`
+        };
+      }
+      if (['snap_left', 'snap_right', 'esquerda', 'direita', 'move_monitor', 'monitor', 'close_except'].includes(act)) {
+        if (act === 'close_except' && !args.confirmed) {
+          const preview = await psWorker.run('window_control', { action: 'close_except', app: appName, dryRun: true }, 7000);
+          const names = (preview?.targets || []).map((t) => t.process).join(', ');
+          return {
+            ok: false,
+            needsConfirmation: true,
+            targets: preview?.targets || [],
+            message: preview?.count
+              ? `Confirme antes de fechar ${preview.count} janela(s): ${names}.`
+              : 'Nenhuma outra janela aberta para fechar.'
+          };
+        }
+        const resWin = await psWorker.run('window_control', {
+          action: act,
+          app: appName,
+          monitor: args.monitor != null ? String(args.monitor) : ''
+        }, 8000);
+        if (!resWin?.ok) return resWin || { ok: false, error: 'Falha ao controlar janela.' };
+        return {
+          ok: true,
+          ...resWin,
+          message: act === 'move_monitor'
+            ? `Movi ${resWin.app} para o monitor ${resWin.monitor}.`
+            : act === 'close_except'
+              ? `Fechei ${resWin.closedCount} janela(s) mantendo ${appName || 'o foco'}.`
+              : `Janela ${resWin.app} ajustada (${act}).`
+        };
+      }
+      return await executeTool('control_window', { action: args.action || 'focus', app_name: appName });
     }
 
     case 'keyboard_and_mouse': {
@@ -4361,7 +5093,7 @@ async function executeTool(name, args = {}) {
     case 'files_and_folders': {
       const act = normalizeText(args.action || 'open');
       const targetFolder = args.folder || args.folder_path || args.folder_name || args.filename || args.query || '';
-      if (['create_text_file', 'create_note_file', 'criar_texto', 'bloco_de_notas'].includes(act)) return await executeTool('create_text_file', args);
+      if (['create_text_file', 'create_note_file', 'criar_texto', 'bloco_de_notas', 'create_file', 'save_file', 'save_text', 'salvar', 'salvar_texto', 'salvar_arquivo', 'escrever_texto', 'write_file', 'write_text'].includes(act)) return await executeTool('create_text_file', args);
       if (['read_text_file', 'read_file', 'ler_texto'].includes(act)) return await executeTool('read_text_file', args);
       if (['read_document', 'resumir_pdf', 'resumir_documento', 'ler_pdf', 'ler_documento'].includes(act)) {
         return await readSmartDocument({
@@ -4369,6 +5101,16 @@ async function executeTool(name, args = {}) {
           query: args.query || '',
           folder: args.folder || args.folder_name || '',
           focus: args.focus || ''
+        });
+      }
+      if (['print', 'print_file', 'imprimir', 'imprimir_arquivo'].includes(act)) {
+        return await printFileWindows({
+          file_path: args.file_path || args.path || '',
+          filename: args.filename || args.query || args.name || '',
+          folder: args.folder || args.folder_name || '',
+          printer_name: args.printer_name || args.printer || '',
+          copies: args.copies || 1,
+          dry_run: Boolean(args.dry_run)
         });
       }
       if (['inspect_open_folder', 'pasta_aberta', 'current_folder', 'open_explorer', 'ler_pasta_aberta'].includes(act)) {
@@ -4523,6 +5265,23 @@ async function executeTool(name, args = {}) {
       if (['brightness', 'brilho', 'set_brightness'].includes(act)) {
         return await autonomy.setMonitorBrightness(args.percent ?? args.value ?? 70);
       }
+      if (['list_printers', 'printers', 'impressoras'].includes(act)) {
+        return await listWindowsPrinters();
+      }
+      if (['read_clipboard', 'ler_copiado', 'ler_clipboard'].includes(act)) {
+        const clipRes = await executeTool('pc_system', { action: 'read_clipboard' });
+        return { ...clipRes, readAloud: Boolean(clipRes?.ok) };
+      }
+      if (['print_file', 'imprimir', 'imprimir_arquivo'].includes(act)) {
+        return await printFileWindows({
+          file_path: args.file_path || args.path || '',
+          filename: args.filename || args.text || args.target || '',
+          folder: args.folder || '',
+          printer_name: args.printer_name || args.printer || '',
+          copies: args.copies || 1,
+          dry_run: Boolean(args.dry_run)
+        });
+      }
       if (['shutdown', 'desligar', 'restart', 'reiniciar', 'sleep', 'suspender', 'lock', 'bloquear', 'cancel_power', 'cancelar'].includes(act)) {
         const mapped = act === 'cancel_power' ? 'cancel' : act;
         return await executeTool('system_power', { action: mapped, delay_seconds: args.delay_seconds, confirmed: Boolean(args.confirmed) });
@@ -4541,12 +5300,42 @@ async function executeTool(name, args = {}) {
       if (['extract_code', 'ler_codigo', 'codigo_tela', 'boleto', 'pix', 'copiar_codigo'].includes(act)) {
         return await autonomy.extractCodeFromScreen(args.focus || '');
       }
-      return await executeTool('translate_screen_text', { focus: args.focus || '' });
+      if (['read_tab', 'ler_aba', 'ler_site', 'ler_pagina', 'ler_materia'].includes(act)) {
+        return await readActiveTabOrScreen({
+          query: args.query || '',
+          focus: args.focus || '',
+          translate: Boolean(args.translate)
+        });
+      }
+      if (['translate_tab', 'traduzir_aba', 'traduzir_site', 'traduzir_pagina'].includes(act)) {
+        return await readActiveTabOrScreen({
+          query: args.query || '',
+          focus: args.focus || '',
+          translate: true
+        });
+      }
+      if (['read_screen', 'ler_tela', 'modo_leitura', 'ler_texto', 'ler_antigravity', 'read_antigravity'].includes(act)) {
+        const focusHint =
+          args.focus ||
+          (['ler_antigravity', 'read_antigravity'].includes(act)
+            ? 'a última resposta ou mensagem visível na janela do Antigravity (ignore menus e bastidores)'
+            : '');
+        return await autonomy.readScreenTextAloud({ focus: focusHint, translateToPtBr: false });
+      }
+      return await autonomy.readScreenTextAloud({ focus: args.focus || '', translateToPtBr: true });
     }
 
     case 'ask_antigravity': {
       const mode = normalizeText(args.mode || 'app');
       const instruction = String(args.instruction || args.prompt || '').trim();
+      const cfg = getConfig();
+
+      if (['approve', 'allow', 'proceed', 'accept', 'aprovar', 'permitir', 'continuar'].includes(mode)) {
+        return await actOnAntigravityPrompt('approve');
+      }
+      if (['reject', 'deny', 'cancel', 'recusar', 'rejeitar', 'cancelar'].includes(mode)) {
+        return await actOnAntigravityPrompt('reject');
+      }
 
       if (mode === 'status' || mode === 'progresso' || (!instruction && mode !== 'background')) {
         return getAntigravityLiveStatusSummary();
@@ -4554,7 +5343,6 @@ async function executeTool(name, args = {}) {
 
       if (mode === 'background' || mode === 'sdk') {
         if (!instruction) return { ok: false, error: 'Instrução para o Antigravity está vazia.' };
-        const cfg = getConfig();
         if (args.wait === true) {
           return await antigravity.chat(instruction, cfg);
         }
@@ -4577,11 +5365,18 @@ async function executeTool(name, args = {}) {
         };
       }
 
+      const shouldRefine = args.refine === true || (cfg.agFocusMode === true && args.refine !== false);
+      const finalInstruction = shouldRefine ? await refineAntigravityPrompt(instruction) : instruction;
       // Default 'app' mode: open/focus the real visible Antigravity desktop app and submit the task directly into its chat canvas!
-      return await sendTaskToAntigravityApp({
-        instruction,
+      const sendRes = await sendTaskToAntigravityApp({
+        instruction: finalInstruction,
         new_conversation: Boolean(args.new_conversation)
       });
+      return {
+        ...sendRes,
+        refined: Boolean(shouldRefine && finalInstruction !== instruction),
+        ...(shouldRefine && finalInstruction !== instruction ? { refinedInstruction: finalInstruction } : {})
+      };
     }
 
     case 'add_task': {
@@ -4683,6 +5478,24 @@ async function executeTool(name, args = {}) {
       if (['whatsapp web', 'zap web', 'whats web'].includes(normApp)) {
         return await handleWhatsAppTool({ action: 'open_browser' });
       }
+      // 1. Check if the app is ALREADY running in Task Manager before trying to open it
+      const alreadyRunning = await listOpenAppsWindows(rawName).catch(() => ({ apps: [] }));
+      if (alreadyRunning?.apps?.length > 0) {
+        const focusRes = await controlWindow('focus', rawName).catch(() => ({ ok: false }));
+        const hasVisibleWin = alreadyRunning.apps.some((a) => a.title && a.title.trim().length > 0);
+        if (hasVisibleWin || focusRes?.ok) {
+          return {
+            ok: true,
+            alreadyOpen: true,
+            status: 'JA_ABERTO_E_FOCADO',
+            app: rawName,
+            processes: alreadyRunning.apps.map((a) => a.processName),
+            openCount: alreadyRunning.apps.length,
+            message: `${rawName} já estava aberto no Gerenciador de Tarefas — trouxe a janela existente para frente sem abrir duplicado.`
+          };
+        }
+      }
+
       const match = await resolveWindowsApp(rawName);
       if (!match) {
         if (['whatsapp', 'whats', 'zap'].includes(normApp)) {
@@ -4690,19 +5503,43 @@ async function executeTool(name, args = {}) {
         }
         return {
           ok: false,
-          error: `Não encontrei nenhum aplicativo instalado chamado "${rawName}". Use list_installed_apps para conferir o nome exato.`
+          error: `Não encontrei nenhum aplicativo instalado ou em execução chamado "${rawName}". Use list_installed_apps para conferir o nome exato.`
         };
       }
+
       const res = await openExternalTarget(match.target);
-      return res.ok
-        ? {
+      if (!res.ok) {
+        // Fallback check: verify active processes in Task Manager before reporting a generic open error
+        const fallbackCheck = await listOpenAppsWindows(rawName).catch(() => ({ apps: [] }));
+        if (fallbackCheck?.apps?.length > 0) {
+          await controlWindow('focus', rawName).catch(() => {});
+          return {
             ok: true,
-            status: 'ABERTO_COM_SUCESSO',
+            alreadyOpen: true,
+            status: 'JA_ABERTO_NO_GERENCIADOR',
             app: match.name,
-            source: match.source,
-            message: `Pronto! O aplicativo ${match.name} foi aberto com sucesso.`
-          }
-        : res;
+            processes: fallbackCheck.apps.map((a) => a.processName),
+            message: `${match.name} já está ativo no Gerenciador de Tarefas (${fallbackCheck.apps.map((a) => a.processName).join(', ')}).`
+          };
+        }
+        return res;
+      }
+
+      // 2. Post-open verification: confirm the app actually appeared in running processes
+      await new Promise((r) => setTimeout(r, 450));
+      const checkAfter = await listOpenAppsWindows(rawName).catch(() => ({ apps: [] }));
+      const verified = Boolean(checkAfter?.apps?.length > 0);
+      return {
+        ok: true,
+        status: 'ABERTO_COM_SUCESSO',
+        app: match.name,
+        source: match.source,
+        verifiedOpen: verified,
+        openCount: checkAfter?.apps?.length || 0,
+        message: verified
+          ? `Pronto! ${match.name} foi aberto e confirmado em execução.`
+          : `Comando enviado para abrir ${match.name} (aguardando inicialização da janela).`
+      };
     }
 
     case 'list_installed_apps': {
@@ -4737,7 +5574,7 @@ async function executeTool(name, args = {}) {
     }
 
     case 'list_open_apps': {
-      return await listOpenAppsWindows();
+      return await listOpenAppsWindows(args.query || args.app_name || '');
     }
 
     case 'take_screenshot': {
@@ -4802,6 +5639,9 @@ async function executeTool(name, args = {}) {
 
     case 'create_text_file': {
       const nextArgs = { ...(args || {}) };
+      nextArgs.content = String(nextArgs.content ?? nextArgs.text ?? nextArgs.body ?? '');
+      nextArgs.filename = nextArgs.filename || nextArgs.name || nextArgs.title || nextArgs.file_name || '';
+      nextArgs.folder = nextArgs.folder || nextArgs.folder_name || nextArgs.destination || 'desktop';
       if (nextArgs.content && !nextArgs.raw_text) {
         const rev = await proofreadOutgoingText(nextArgs.content, 'document');
         nextArgs.content = rev.text;
@@ -4810,7 +5650,7 @@ async function executeTool(name, args = {}) {
     }
 
     case 'read_text_file': {
-      return readTextFileUser(args.filename || args.path || '', args.folder || 'desktop');
+      return readTextFileUser(args.filename || args.path || '', args.folder || args.folder_name || 'desktop');
     }
 
     case 'remember_fact': {
@@ -4823,6 +5663,24 @@ async function executeTool(name, args = {}) {
 
     case 'list_memories': {
       return autonomy.listMemories();
+    }
+
+    case 'save_memory': {
+      return autonomy.saveStructuredMemory(
+        args.category || 'notes',
+        args.key || '',
+        args.value || '',
+        { speaker: args.speaker || null }
+      );
+    }
+
+    case 'recall_memory': {
+      const q = String(args.query || '').trim();
+      const limit = Number(args.limit || 8);
+      return {
+        ok: true,
+        result: autonomy.searchStructuredMemory(q, limit)
+      };
     }
 
     case 'set_reminder': {
@@ -5811,6 +6669,68 @@ function getAntigravityLiveStatusSummary() {
   };
 }
 
+async function refineAntigravityPrompt(rawInstruction) {
+  const clean = String(rawInstruction || '').trim();
+  if (!clean || clean.length < 10) return clean;
+  const cfg = getConfig();
+  if (!cfg.apiKey && cfg.brainProvider === 'gemini') return clean;
+  try {
+    const res = await llmProviders.generateText(
+      `Reescreva o pedido falado abaixo do usuário como um prompt técnico claro, direto e acionável para o agente de código Antigravity, em português do Brasil.\n` +
+        `Regras: preserve exatamente nomes de arquivos, pastas, erros e intenções do usuário; NÃO invente requisitos nem adicione preâmbulos; devolva APENAS o prompt refinado pronto para envio.\n\n` +
+        `Pedido falado: ${clean}`,
+      { temperature: 0.15, maxTokens: 320 }
+    );
+    const refined = String(res?.text || '').trim();
+    if (res?.ok && refined && refined.length >= 6 && refined.length <= 1800) {
+      return refined;
+    }
+  } catch {}
+  return clean;
+}
+
+async function actOnAntigravityPrompt(decision = 'approve') {
+  const isApprove = decision !== 'reject';
+  await executeTool('window_control', { action: 'focus', app_name: 'Antigravity' }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 180));
+  const targetDesc = isApprove
+    ? 'botão Allow, Run, Accept, Proceed ou Permitir/Continuar na janela do Antigravity'
+    : 'botão Reject, Deny, Cancel ou Recusar/Cancelar na janela do Antigravity';
+  try {
+    const clickRes = await autonomy.clickElementByVision(targetDesc);
+    if (clickRes?.ok) {
+      return {
+        ok: true,
+        decision: isApprove ? 'approve' : 'reject',
+        via: 'vision',
+        message: isApprove
+          ? 'Aprovado no Antigravity! Cliquei em Allow/Proceed.'
+          : 'Rejeitado no Antigravity! Cliquei em Reject/Cancel.'
+      };
+    }
+  } catch {}
+
+  const keyRes = await executeTool('keyboard_and_mouse', {
+    action: 'press_key',
+    key: isApprove ? 'alt+enter' : 'escape',
+    target_app: 'Antigravity'
+  }).catch(() => null);
+  if (keyRes?.ok) {
+    return {
+      ok: true,
+      decision: isApprove ? 'approve' : 'reject',
+      via: 'hotkey',
+      message: isApprove
+        ? 'Enviei confirmação (Alt+Enter) para a janela do Antigravity.'
+        : 'Enviei cancelamento (Esc) para a janela do Antigravity.'
+    };
+  }
+  return {
+    ok: false,
+    error: 'Não encontrei o botão de confirmação visível na janela do Antigravity.'
+  };
+}
+
 async function sendTaskToAntigravityApp({ instruction, new_conversation = false }) {
   const clean = String(instruction || '').trim();
   if (!clean) return { ok: false, error: 'Informe qual tarefa enviar para o Antigravity.' };
@@ -6174,16 +7094,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/shutdown' && method === 'POST') {
       sendJson(res, 200, { ok: true, shuttingDown: true });
       setTimeout(() => {
-        mobileBridge.stop().catch(() => {});
-        screenTimeline.stop();
-        mcpHub.shutdown();
-        localOcr.shutdown();
-        localTts.shutdown();
-        localStt.shutdown();
-        antigravity.shutdown();
-        psWorker.shutdown();
-        windowsMcp.shutdown();
-        speakerId.shutdown();
+        shutdownAllWorkers();
         process.exit(0);
       }, 80);
       return;
@@ -6660,10 +7571,73 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, screenTimeline.clear());
     }
 
+    if (pathname === '/api/memory/save' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const result = autonomy.saveStructuredMemory(
+        body.category || 'notes',
+        body.key || '',
+        body.value || '',
+        { speaker: body.speaker || null }
+      );
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
     if (pathname === '/api/memory/recall' && method === 'GET') {
       const q = urlObj.searchParams.get('q') || '';
       const topK = Number(urlObj.searchParams.get('k') || 6);
-      return sendJson(res, 200, autonomy.recallMemories(q, topK));
+      return sendJson(res, 200, {
+        ...autonomy.recallMemories(q, topK),
+        structured: autonomy.searchStructuredMemory(q, topK)
+      });
+    }
+
+    if (pathname === '/api/autonomy/session-summary' && method === 'POST') {
+      const body = await readRequestBody(req);
+      let summary = String(body.summary || '').trim();
+      if (!summary && Array.isArray(body.turns) && body.turns.length >= 2) {
+        const convo = body.turns
+          .slice(-30)
+          .map((t) => `${t.role === 'user' ? 'Usuário' : 'Tattoo'}: ${t.text}`)
+          .join('\n');
+        const cfg = loadConfig();
+        if (cfg.apiKey) {
+          try {
+            const model = cfg.brainModel || 'gemini-3-flash-preview';
+            const r = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [
+                        {
+                          text:
+                            'Resuma esta conversa em 1 a 2 frases curtas em Português do Brasil, focando no que o usuário fez ou discutiu. Responda APENAS o texto do resumo:\n\n' +
+                            convo
+                        }
+                      ]
+                    }
+                  ],
+                  generationConfig: { temperature: 0.2, maxOutputTokens: 120 }
+                })
+              }
+            );
+            if (r.ok) {
+              const j = await r.json();
+              summary = j?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+            }
+          } catch {}
+        }
+        if (!summary) {
+          const lastUser = [...body.turns].reverse().find((t) => t.role === 'user')?.text || '';
+          summary = lastUser ? `Última conversa sobre: ${lastUser.slice(0, 180)}` : '';
+        }
+      }
+      const saved = autonomy.saveSessionSummary(summary, body.language || 'pt-BR');
+      return sendJson(res, 200, { ok: true, summary, ...saved });
     }
 
     if (pathname === '/api/mcp/servers' && method === 'GET') {
@@ -6742,6 +7716,73 @@ const server = http.createServer(async (req, res) => {
         pocketTts: localTts.getStatus(),
         whisperStt: localStt.getStatus()
       });
+    }
+
+    if (pathname === '/api/system/ram-guard' && method === 'GET') {
+      const pc = await autonomy.getSystemStatus().catch(() => null);
+      return sendJson(res, 200, {
+        ok: true,
+        threshold: RAM_GUARD_THRESHOLD,
+        ramPercent: pc?.ramPercent ?? null,
+        ramUsedGB: pc?.ramUsedGB ?? null,
+        ramTotalGB: pc?.ramTotalGB ?? null,
+        loadedLocalWorkers: getLoadedLocalAiWorkers(),
+        lastReclaim: lastRamGuardReclaim
+      });
+    }
+
+    if (pathname === '/api/system/ram-reclaim' && method === 'POST') {
+      const reclaim = reclaimIdleLocalAiRam({ reason: 'manual_ui' });
+      const pc = await autonomy.getSystemStatus().catch(() => null);
+      return sendJson(res, 200, {
+        ...reclaim,
+        threshold: RAM_GUARD_THRESHOLD,
+        ramPercent: pc?.ramPercent ?? null,
+        ramUsedGB: pc?.ramUsedGB ?? null,
+        ramTotalGB: pc?.ramTotalGB ?? null,
+        loadedLocalWorkers: getLoadedLocalAiWorkers()
+      });
+    }
+
+    if (pathname === '/api/system/printers' && method === 'GET') {
+      const printers = await listWindowsPrinters();
+      return sendJson(res, printers.ok ? 200 : 500, printers);
+    }
+
+    if (pathname === '/api/system/print' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const printRes = await printFileWindows(body || {});
+      return sendJson(res, printRes.ok ? 200 : 400, printRes);
+    }
+
+    if (pathname === '/api/antigravity/check-permission' && method === 'GET') {
+      const chk = await checkAntigravityAuthorizationWatchdog({ notify: false });
+      return sendJson(res, 200, chk);
+    }
+
+    if (pathname === '/api/vision/read-text' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const mode = normalizeText(body.mode || 'read');
+      if (mode === 'subtitle_tick' || mode === 'subtitles') {
+        const resTick = await autonomy.readScreenSubtitleTick({
+          recentLines: Array.isArray(body.recentLines) ? body.recentLines : [],
+          focus: body.focus || ''
+        });
+        return sendJson(res, resTick.ok ? 200 : 400, resTick);
+      }
+      if (mode === 'tab' || mode === 'translate_tab') {
+        const resTab = await readActiveTabOrScreen({
+          query: body.query || '',
+          focus: body.focus || '',
+          translate: mode === 'translate_tab' || Boolean(body.translate)
+        });
+        return sendJson(res, resTab.ok ? 200 : 400, resTab);
+      }
+      const resScreen = await autonomy.readScreenTextAloud({
+        focus: body.focus || '',
+        translateToPtBr: mode === 'translate' || Boolean(body.translate)
+      });
+      return sendJson(res, resScreen.ok ? 200 : 400, resScreen);
     }
 
     if (pathname === '/api/local-stt/transcribe' && method === 'POST') {
@@ -6914,6 +7955,126 @@ const server = http.createServer(async (req, res) => {
         ocrRes.copiedToClipboard = true;
       }
       return sendJson(res, ocrRes?.ok ? 200 : 400, ocrRes || { ok: false, error: 'Falha no OCR local.' });
+    }
+
+    if (pathname === '/api/windows' && method === 'GET') {
+      const winRes = await psWorker.run('window_control', { action: 'list' }, 7000);
+      return sendJson(res, winRes?.ok ? 200 : 500, winRes || { ok: false, error: 'Falha ao listar janelas.' });
+    }
+
+    if (pathname === '/api/windows/action' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const act = String(body.action || 'focus').trim().toLowerCase();
+      if (act === 'app_volume') {
+        const volRes = await psWorker.run('app_volume', {
+          app: String(body.app || ''),
+          percent: body.percent !== undefined ? Number(body.percent) : undefined,
+          mute: typeof body.mute === 'boolean' ? body.mute : undefined
+        }, 7000);
+        return sendJson(res, volRes?.ok ? 200 : 400, volRes || { ok: false, error: 'Falha ao ajustar volume do app.' });
+      }
+      const winRes = await psWorker.run('window_control', {
+        action: act,
+        app: String(body.app || ''),
+        monitor: body.monitor != null ? String(body.monitor) : '',
+        dryRun: Boolean(body.dryRun)
+      }, 8000);
+      return sendJson(res, winRes?.ok ? 200 : 400, winRes || { ok: false, error: 'Falha ao controlar janela.' });
+    }
+
+    if (pathname === '/api/apps/installed' && method === 'GET') {
+      const q = String(urlObj.searchParams.get('q') || '').trim();
+      const appRes = await psWorker.run('installed_apps', { action: q ? 'search' : 'list', query: q }, 9000);
+      return sendJson(res, appRes?.ok ? 200 : 500, appRes || { ok: false, error: 'Falha ao listar apps instalados.' });
+    }
+
+    if (pathname === '/api/apps/launch' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const q = String(body.query || body.app || '').trim();
+      if (!q) return sendJson(res, 400, { ok: false, error: 'Informe o nome do aplicativo.' });
+      const launchRes = await psWorker.run('installed_apps', { action: 'launch', query: q }, 9000);
+      return sendJson(res, launchRes?.ok ? 200 : 404, launchRes || { ok: false, error: 'App não encontrado.' });
+    }
+
+    if (pathname === '/api/screen/annotate' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const shapes = Array.isArray(body.shapes)
+        ? body.shapes
+        : [{
+            type: body.type || 'box',
+            x_percent: Number(body.x_percent ?? 50),
+            y_percent: Number(body.y_percent ?? 50),
+            w_percent: Number(body.w_percent ?? 12),
+            h_percent: Number(body.h_percent ?? 10),
+            to_x_percent: body.to_x_percent != null ? Number(body.to_x_percent) : undefined,
+            to_y_percent: body.to_y_percent != null ? Number(body.to_y_percent) : undefined,
+            color: body.color || 'cyan',
+            label: String(body.label || '').slice(0, 60)
+          }];
+      const annRes = await psWorker.run('screen_annotate', {
+        shapes,
+        durationMs: Number(body.durationMs || body.duration_ms || 3800)
+      }, 6000);
+      return sendJson(res, annRes?.ok ? 200 : 500, annRes || { ok: false, error: 'Falha ao desenhar anotação na tela.' });
+    }
+
+    if (pathname === '/api/screen/area-ask' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const capRes = await psWorker.run('capture_region', {
+        interactive: body.interactive !== false && body.x_percent === undefined,
+        x_percent: body.x_percent,
+        y_percent: body.y_percent,
+        w_percent: body.w_percent,
+        h_percent: body.h_percent
+      }, 30000);
+      if (!capRes?.ok || !capRes.base64) {
+        return sendJson(res, capRes?.cancelled ? 200 : 400, capRes || { ok: false, error: 'Captura de área cancelada ou falhou.' });
+      }
+      const question = String(body.question || 'Explique ou leia o que está nesta área selecionada da tela em português.').trim();
+      const ocrRes = await localOcr.extractFromBase64(capRes.base64).catch(() => null);
+      return sendJson(res, 200, {
+        ok: true,
+        region: capRes.region,
+        question,
+        ocrText: ocrRes?.ok ? ocrRes.text : '',
+        imageBase64: capRes.base64
+      });
+    }
+
+    if (pathname === '/api/weather' && method === 'GET') {
+      const city = String(urlObj.searchParams.get('city') || getConfig().city || 'São Paulo').trim();
+      try {
+        const ua = { 'User-Agent': 'TattooAssistant/2.0 (local desktop assistant)' };
+        const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`, { headers: ua });
+        const geo = await geoRes.json();
+        if (!Array.isArray(geo) || !geo.length) {
+          return sendJson(res, 404, { ok: false, error: `Cidade não encontrada: ${city}` });
+        }
+        const lat = Number(geo[0].lat).toFixed(4);
+        const lon = Number(geo[0].lon).toFixed(4);
+        const placeName = String(geo[0].display_name || city).split(',').slice(0, 2).join(', ');
+        const metRes = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`, { headers: ua });
+        const met = await metRes.json();
+        const ts = met?.properties?.timeseries?.[0];
+        const inst = ts?.data?.instant?.details || {};
+        const sym = ts?.data?.next_1_hours?.summary?.symbol_code || ts?.data?.next_6_hours?.summary?.symbol_code || '';
+        const precip = ts?.data?.next_1_hours?.details?.precipitation_amount ?? null;
+        return sendJson(res, 200, {
+          ok: true,
+          source: 'MET Norway',
+          city: placeName,
+          lat: Number(lat),
+          lon: Number(lon),
+          temperatureC: inst.air_temperature ?? null,
+          humidityPercent: inst.relative_humidity ?? null,
+          windSpeedMs: inst.wind_speed ?? null,
+          conditionCode: sym,
+          precipitationNext1hMm: precip,
+          summary: `${placeName}: ${inst.air_temperature ?? '?'}°C, umidade ${inst.relative_humidity ?? '?'}%, vento ${inst.wind_speed ?? '?'} m/s${sym ? ` (${sym.replace(/_/g, ' ')})` : ''}.`
+        });
+      } catch (err) {
+        return sendJson(res, 502, { ok: false, error: `Erro ao consultar clima MET Norway: ${err?.message || err}` });
+      }
     }
 
     if (pathname === '/api/local-tts/speak' && method === 'POST') {
@@ -7134,28 +8295,26 @@ process.on('unhandledRejection', (reason) => {
   console.error('[Aura] Promise rejeitada capturada:', reason);
 });
 
+function shutdownAllWorkers() {
+  try { mobileBridge.stop().catch(() => {}); } catch {}
+  try { screenTimeline.stop(); } catch {}
+  try { mcpHub.shutdown(); } catch {}
+  try { localOcr.shutdown(); } catch {}
+  try { localTts.shutdown(); } catch {}
+  try { localStt.shutdown(); } catch {}
+  try { autonomyEngine.shutdown(); } catch {}
+  try { antigravity.shutdown(); } catch {}
+  try { psWorker.shutdown(); } catch {}
+  try { windowsMcp.shutdown(); } catch {}
+  try { speakerId.shutdown(); } catch {}
+}
+
 process.on('SIGINT', () => {
-  mobileBridge.stop().catch(() => {});
-  screenTimeline.stop();
-  mcpHub.shutdown();
-  localOcr.shutdown();
-  localTts.shutdown();
-  localStt.shutdown();
-  autonomyEngine.shutdown();
-  antigravity.shutdown();
-  psWorker.shutdown();
+  shutdownAllWorkers();
   process.exit(0);
 });
 process.on('SIGTERM', () => {
-  mobileBridge.stop().catch(() => {});
-  screenTimeline.stop();
-  mcpHub.shutdown();
-  localOcr.shutdown();
-  localTts.shutdown();
-  localStt.shutdown();
-  autonomyEngine.shutdown();
-  antigravity.shutdown();
-  psWorker.shutdown();
+  shutdownAllWorkers();
   process.exit(0);
 });
 
@@ -7163,10 +8322,15 @@ server.listen(PORT, HOST, () => {
   console.log(`[Aura] Assistente de Voz + Antigravity rodando em http://${HOST}:${PORT}`);
   startProactiveMonitor();
   autonomyEngine.start();
-  screenTimeline.start();
+  if (getConfig().screenTimelineEnabled === true) {
+    screenTimeline.start();
+  }
   pluginLoader.reload().catch(() => {});
   mcpHub.reload().catch(() => {});
-  // Pre-warm neural Speaker ID ONNX worker & Windows-MCP at boot so both are instant from second 0!
+  // Pre-warm neural Speaker ID ONNX worker, Windows-MCP & installed apps cache at boot!
+  setTimeout(() => {
+    getInstalledApps().catch(() => {});
+  }, 2500).unref();
   if (speakerId.getState().profiles?.length > 0) {
     speakerId.ensureStarted().catch(() => {});
   }

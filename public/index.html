@@ -23,6 +23,10 @@
         <span class="vision-live-dot"></span>
         <span>👁️ Vendo tela</span>
       </div>
+
+      <div class="orb-ag-focus-pill hidden" id="orbAgFocusBadge" title="Modo Foco Antigravity ativo — comandos vão direto pro Antigravity com refino técnico">
+        <span>✦ Foco Antigravity</span>
+      </div>
     </main>
 
     <!-- Slide-over Interface Drawer (opened on right-click) -->
@@ -49,7 +53,7 @@
       </header>
 
       <div class="drawer-status-bar">
-        <span class="ag-pill" id="antigravityPill">Antigravity</span>
+        <span class="ag-pill" id="antigravityPill" role="button" tabindex="0" title="Clique para alternar o Modo Foco Antigravity">Antigravity</span>
         <span class="status-pill" id="statusPill">Pronto para conversar</span>
       </div>
 
@@ -78,6 +82,7 @@
 
       <div class="tabs">
         <button class="tab active" data-tab="chat">Conversa</button>
+        <button class="tab" data-tab="work">Trabalho <span class="badge" id="workLinksBadge">1</span></button>
         <button class="tab" data-tab="tasks">Tarefas <span class="badge" id="taskCountBadge">0</span></button>
         <button class="tab" data-tab="autonomy">Autonomia <span class="badge" id="autonomyCountBadge">0</span></button>
         <button class="tab" data-tab="menu">Menu</button>
@@ -106,8 +111,68 @@
         </form>
 
         <div class="panel-footer">
+          <button class="btn btn-ghost btn-sm" id="quickUndoBtn" disabled title="Nenhuma ação recente no disco para desfazer">↩️ Desfazer</button>
           <button class="btn btn-ghost btn-sm" id="resetAgBtn" title="Começar nova memória no agente Antigravity">Reiniciar Antigravity</button>
           <button class="btn btn-ghost btn-sm" id="clearChatBtn">Limpar histórico</button>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-work">
+        <div class="work-mode-layout">
+          <aside class="work-sidebar" id="workSidebar">
+            <div class="work-sidebar-section">
+              <span class="work-sidebar-title">MODOS DO MENU</span>
+              <div class="work-switch-list" id="workMenuSwitches"></div>
+            </div>
+            <div class="work-sidebar-section">
+              <span class="work-sidebar-title">FERRAMENTAS DA REDE</span>
+              <div class="work-switch-list" id="workToolSwitches"></div>
+            </div>
+          </aside>
+
+          <div class="work-mode-wrap">
+            <div class="work-mode-header" id="workDragHeader" title="Arraste para mover a janela">
+              <div class="work-mode-title">
+                <span class="work-mode-kicker">NEURAL NETWORK</span>
+                <span class="work-mode-links-count" id="workLinksSummary">1 de 12 links ativos</span>
+              </div>
+              <div class="work-mode-header-actions">
+                <span class="work-live-pill" id="workLivePill">● NATURAL</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="workExpandBtn" title="Alternar janela ampla">⛶ Expandir</button>
+              </div>
+            </div>
+
+            <div class="work-neural-stage" id="workNeuralStage">
+              <svg class="work-links-svg" id="workLinksSvg" viewBox="0 0 640 380" preserveAspectRatio="xMidYMid meet"></svg>
+              <div class="work-core-orb" id="workCoreOrb" title="Cérebro + Audição (estado natural ativo)">
+                <canvas id="workOrbCanvas" width="116" height="116"></canvas>
+              </div>
+              <div class="work-nodes-layer" id="workNodesLayer"></div>
+
+              <div class="work-activity-card" id="workActivityCard">
+                <div class="work-activity-top">
+                  <span class="work-activity-title" id="workCardTitle">Estado natural — Audição e Cérebro</span>
+                  <span class="work-activity-badge" id="workCardState">AGUARDANDO</span>
+                </div>
+                <div class="work-progress-track">
+                  <div class="work-progress-fill" id="workCardProgressFill" style="width: 0%"></div>
+                </div>
+                <div class="work-activity-detail" id="workCardDetail">
+                  Apenas audição e cérebro ativos. Peça uma função para focar exclusivamente nela e retornar ao estado natural.
+                </div>
+              </div>
+            </div>
+
+            <form class="text-input-bar work-command-bar" id="workInputForm">
+              <input
+                type="text"
+                id="workTextInput"
+                placeholder="Peça uma função ao Tattoo enquanto conversa..."
+                autocomplete="off"
+              />
+              <button type="submit" class="btn btn-primary btn-sm" id="workSendBtn">Enviar</button>
+            </form>
+          </div>
         </div>
       </div>
 
@@ -244,6 +309,25 @@
           </div>
 
           <div class="section-header" style="margin-top: 14px;">
+            <h3>🧠 Regras Aprendidas (Persistentes)</h3>
+          </div>
+          <div class="menu-card" style="margin-bottom: 10px;">
+            <form class="inline-add-form" id="addLearnedRuleForm" style="flex-wrap: wrap;">
+              <input type="text" id="newLearnedRuleInput" placeholder="Ex: Sempre salvar orçamentos em PDF na pasta Desktop..." style="flex: 1; min-width: 150px;" />
+              <select id="newLearnedRuleCategory" style="max-width: 105px;">
+                <option value="geral">Geral</option>
+                <option value="voz">Voz</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="codigo">Código</option>
+                <option value="arquivos">Arquivos</option>
+              </select>
+              <button type="submit" class="btn btn-secondary btn-sm">+ Regra</button>
+            </form>
+            <div class="mic-meter-status" id="learnedRulesStatusText" style="margin-top: 6px;">Carregando regras persistentes...</div>
+            <div class="autonomy-list" id="learnedRulesList" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="section-header" style="margin-top: 14px;">
             <h3>🔬 Deep Research (Relatórios Verificados)</h3>
           </div>
           <div class="menu-card" style="margin-bottom: 10px;">
@@ -342,7 +426,7 @@
 
           <div class="shortcut-hint-box">
             <strong>Atalhos globais (funcionam em qualquer tela):</strong><br />
-            <code>Alt + Espaço</code> Falar / Mutar &nbsp;·&nbsp; <code>Alt + V</code> Olhos (Ver monitor) &nbsp;·&nbsp; <code>Alt + M</code> Modo de escuta &nbsp;·&nbsp; <code>Alt + T</code> Esfera &nbsp;·&nbsp; <code>Alt + P</code> Tradutor pro Pyetro
+            <code>Alt + Espaço</code> Falar / Mutar &nbsp;·&nbsp; <code>Alt + V</code> Olhos (Ver monitor) &nbsp;·&nbsp; <code>Alt + M</code> Modo de escuta &nbsp;·&nbsp; <code>Alt + T</code> Esfera
           </div>
         </div>
       </div>
@@ -373,12 +457,28 @@
               <span>🎵 Música</span>
             </button>
 
-            <button class="btn btn-secondary btn-sm" id="audioTranslatorBtn" title="Traduzir por voz em tempo real o áudio de jogos e vídeos do PC (Modo Pyetro)">
-              <span>🎮 Traduzir áudio</span>
+            <button class="btn btn-secondary btn-sm" id="screenTranslatorBtn" title="Ler e traduzir por voz continuamente legendas e textos em outros idiomas visíveis na tela">
+              <span>🌐 Legendas Tela</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="readScreenBtn" title="Ler em voz alta o texto da tela ou aba atual do navegador (Modo Leitura)">
+              <span>📖 Ler tela/aba</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="areaAskBtn" title="Selecionar/circular uma área da tela para o Tattoo ler ou explicar (estilo Jarvis)">
+              <span>🎯 Recortar Tela</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="readAgBtn" title="Ler em voz alta a última resposta visível do Antigravity (Modo Leitura)">
+              <span>📖 Ler Antigravity</span>
             </button>
 
             <button class="btn btn-secondary btn-sm active" id="agNarrateBtn" title="Narrar em voz alta em tempo real o que o Antigravity está fazendo nos projetos">
               <span>📢 Narrar Antigravity</span>
+            </button>
+
+            <button class="btn btn-secondary btn-sm" id="agFocusBtn" title="Modo Foco Antigravity: persona técnica direta, refino automático de prompts e aprovação por voz (Allow/Reject)">
+              <span>✦ Foco Antigravity</span>
             </button>
 
             <button class="btn btn-secondary btn-sm" id="whatsappBtn" title="Abrir/conectar o WhatsApp Web integrado no Tattoo (escaneie o QR Code 1 vez)">
@@ -542,7 +642,9 @@
             <div class="controls-bar" style="margin-bottom: 6px;">
               <button type="button" class="btn btn-primary btn-sm" id="localOcrScreenBtn" title="Lê a tela/boleto/Pix 100% offline na CPU com Indra OCR e copia o código">🧾 Ler Boleto/Tela (Indra OCR)</button>
               <button type="button" class="btn btn-secondary btn-sm" id="localTtsTestBtn" title="Testa a voz neural local PT-BR do Kyutai Pocket TTS">🗣️ Testar Pocket TTS</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="ramReclaimBtn" title="Descarrega motores locais ociosos da RAM imediatamente">🧹 Liberar RAM</button>
             </div>
+            <div class="mic-meter-status" id="ramGuardStatusText" style="margin-bottom: 6px;">Guardião RAM (&gt;90%): verificando...</div>
             <div class="mic-device-row" style="margin-bottom: 6px;">
               <span class="volume-label">Voz local</span>
               <select id="pocketTtsVoiceSelect" class="mic-select" aria-label="Voz local Pocket TTS">
@@ -555,10 +657,6 @@
                 <option value="jean">Jean (Masculina grave)</option>
               </select>
             </div>
-            <label class="voice-id-toggle-row">
-              <input type="checkbox" id="usePocketTtsTranslatorToggle" checked />
-              <span>🎮 Usar Pocket TTS (voz natural PT-BR) no Tradutor de Jogos do Pyetro</span>
-            </label>
             <div class="mic-meter-status" id="localAiStatusText" style="margin-top: 6px;">Indra OCR (boletos/PDFs offline) e Pocket TTS (voz PT-BR CPU) prontos.</div>
           </div>
 
@@ -618,6 +716,17 @@
           </div>
 
           <div class="field">
+            <label for="themeAccentSelect">Aparência / Tema do HUD (estilo Mark LVIII)</label>
+            <select id="themeAccentSelect">
+              <option value="default">Neon Ciano + Magenta (Padrão Tattoo)</option>
+              <option value="arc-blue">Arc Core Azul Jarvis</option>
+              <option value="emerald">Cyber Esmeralda</option>
+              <option value="amber">Reactor Âmbar / Ouro</option>
+              <option value="crimson">Crimson Vermelho</option>
+            </select>
+          </div>
+
+          <div class="field">
             <label for="voiceSelect">Voz em português</label>
             <select id="voiceSelect">
               <optgroup label="Masculinas">
@@ -664,17 +773,17 @@
             <select id="modelSelect">
               <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview (Motor Mark-LVII — Recomendado)</option>
               <option value="gemini-2.5-flash-native-audio-preview-12-2025">gemini-2.5-flash-native-audio (Fallback Clássico)</option>
-              <option value="gemini-4-live">gemini-4-live (Experimental)</option>
             </select>
           </div>
 
           <div class="field">
             <label for="agModelSelect">Modelo do Agente Antigravity</label>
             <select id="agModelSelect">
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Rápido e Estável — Recomendado)</option>
-              <option value="gemini-3.5-flash">gemini-3.5-flash (Equilibrado)</option>
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4)</option>
-              <option value="gemini-4-neon">gemini-4-neon (Avançado)</option>
+              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra-rápido — Recomendado)</option>
+              <option value="gemini-3-flash-preview">gemini-3-flash-preview (Equilibrado)</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Rápido e Estável)</option>
+              <option value="gemini-3.5-flash">gemini-3.5-flash (Completo)</option>
+              <option value="gemini-flash-latest">gemini-flash-latest (Fallback Automático)</option>
             </select>
           </div>
         </div>
@@ -765,7 +874,7 @@
         <div class="field checkbox-field">
           <label>
             <input type="checkbox" id="proactiveMonitorToggle" checked />
-            <span>Monitor proativo (detectar jogos pro Pyetro e avisos de RAM/disco críticos)</span>
+            <span>Monitor proativo (avisos de RAM/disco críticos)</span>
           </label>
         </div>
 
@@ -798,6 +907,6 @@
 
   <canvas id="screenCanvas" class="hidden"></canvas>
   <canvas id="visionDiffCanvas" class="hidden"></canvas>
-  <script type="module" src="/app.js?v=67"></script>
+  <script type="module" src="/app.js?v=70"></script>
 </body>
 </html>

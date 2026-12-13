@@ -67,17 +67,6 @@ const DEFAULT_ENGINE_STATE = {
       lastTriggeredAt: 0
     },
     {
-      id: 'trig-auto-jogo',
-      name: 'Auto-Modo Jogo (Pyetro)',
-      whenType: 'app_open',
-      match: 'roblox,minecraft,valorant,fortnite,cs2,gta5,rocketleague',
-      actionType: 'speak',
-      target: 'Vi que um jogo foi aberto! Modo Jogo pronto — se o Pyetro precisar traduzir a tela ou o áudio, é só apertar Alt+P ou chamar.',
-      enabled: true,
-      cooldownMinutes: 90,
-      lastTriggeredAt: 0
-    },
-    {
       id: 'trig-downloads-faxina',
       name: 'Auto-Faxina de Downloads (>25 arquivos)',
       whenType: 'downloads_count',

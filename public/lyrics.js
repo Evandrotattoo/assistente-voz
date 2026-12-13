@@ -32,8 +32,8 @@ if (window.auraDesktop?.onLiveSubtitle) {
       if (!txt) return;
       translatorModeActive = true;
       translatorLastAt = Date.now();
-      trackNameEl.textContent = '🎮 Tradutor Simultâneo (Ao Vivo)';
-      lineOrigEl.textContent = translatorLastLine || 'Ouvindo áudio do PC...';
+      trackNameEl.textContent = payload.title || '🎮 Tradutor Simultâneo (Ao Vivo)';
+      lineOrigEl.textContent = translatorLastLine || 'Observando em tempo real...';
       linePtEl.textContent = txt;
       lineNextEl.textContent = '';
       translatorLastLine = txt;
@@ -164,8 +164,11 @@ async function fetchLyricsFor(title, artist) {
   }
 }
 
+const NON_MUSIC_VIDEO_RX =
+  /\b(reposit[oó]rios?|github|tutorial|como\s+fazer|review|unboxing|aula\s*\d*|curso\s+de|not[ií]cias|podcast|gameplay|epis[oó]dio|ep\.?\s*\d+|programac[aã]o|python|javascript|vscode|antigravity)\b/i;
+
 async function pollNowPlaying() {
-  if (translatorModeActive && Date.now() - translatorLastAt < 30000) {
+  if (translatorModeActive) {
     return;
   }
   try {
@@ -184,9 +187,18 @@ async function pollNowPlaying() {
       return;
     }
 
-    translatorModeActive = false;
-
     isPlaying = np.status === 'Playing';
+    // Ignore paused background browser tabs or obvious non-music videos (tutorials/podcasts/coding)
+    if (!isPlaying || NON_MUSIC_VIDEO_RX.test(`${np.artist || ''} ${np.title || ''}`)) {
+      if (!lyricsData) {
+        trackNameEl.textContent = 'Aguardando música tocando...';
+        lineOrigEl.textContent = '';
+        linePtEl.textContent = 'Dê play em uma música para ver a letra traduzida.';
+        lineNextEl.textContent = '';
+      }
+      return;
+    }
+
     lastPollPos = Number(np.position || 0);
     lastPollTs = performance.now();
 

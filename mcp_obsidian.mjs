@@ -244,6 +244,13 @@ async function executeTool(name, args = {}) {
       const tags = Array.isArray(args.tags) ? args.tags.map((t) => `#${String(t).replace(/^#/, '').trim()}`).filter((t) => t.length > 1) : [];
 
       const { full, rel } = safeVaultPath(target, { defaultFolder: folder });
+      if (/^_raw(\/|$)/i.test(rel.replace(/\\/g, '/'))) {
+        return {
+          ok: false,
+          blocked: 'raw_readonly',
+          error: 'A pasta _raw do Segundo Cérebro é somente leitura (regra fixa de segurança). Salve em 00-Inbox ou _research.'
+        };
+      }
       fs.mkdirSync(path.dirname(full), { recursive: true });
 
       const tagFooter = tags.length ? `\n\n${tags.join(' ')}` : '';

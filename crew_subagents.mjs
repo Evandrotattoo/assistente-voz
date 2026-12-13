@@ -40,19 +40,23 @@ export const SPECIALISTS = {
   }
 };
 
-export function pickEffortModel(pedido = '', preferredModel = 'gemini-2.5-flash') {
+export function pickEffortModel(pedido = '', preferredModel = 'gemini-3.5-flash') {
   const low = String(pedido || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
+  const cleanPreferred =
+    preferredModel && !/^gemini-2\.5-flash(?:-lite)?$/i.test(String(preferredModel).trim())
+      ? String(preferredModel).trim()
+      : 'gemini-3.5-flash';
   const isComplex =
     low.length > 130 ||
     /\b(analisa|compara|pesquisa\s+profunda|cria\s+(?:uma\s+)?(?:planilha|apresentacao|slides|orcamento|codigo|script|relatorio)|revisa|audita|organiza\s+a\s+pasta|desenha|monta\s+um|passo\s+a\s+passo|multi|varios)\b/.test(
       low
     );
-  if (isComplex) return preferredModel || 'gemini-2.5-flash';
-  return 'gemini-2.5-flash-lite';
+  if (isComplex) return cleanPreferred;
+  return 'gemini-3.1-flash-lite';
 }
 
 export function createCrewAndSentinels({ dataDir, executeBrainTask, onProactiveEvent, logEvent } = {}) {

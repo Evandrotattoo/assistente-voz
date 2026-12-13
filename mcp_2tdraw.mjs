@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 const PORT = Number(process.env.TWOTDRAW_MCP_PORT || 4721);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -388,6 +388,19 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'draw_print',
+    description: 'Imprime diretamente na impressora do Windows o desenho atual do 2T Draw (exportando para PNG em alta nitidez automaticamente) ou um arquivo de imagem/arte já salvo (ex: coelho_para_imprimir.png na Área de Trabalho). Use SEMPRE esta ferramenta quando o usuário pedir para imprimir uma arte do 2T Draw!',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filePath: { type: 'string', description: 'Opcional: caminho absoluto ou nome do arquivo já exportado (ex: coelho_para_imprimir.png). Se omitido, exporta e imprime o canvas atual do 2T Draw.' },
+        printerName: { type: 'string', description: 'Opcional: nome da impressora (ex: HP Ink Tank). Se omitido, usa a impressora padrão física do Windows.' },
+        copies: { type: 'number', description: 'Número de cópias (padrão 1).' },
+        dryRun: { type: 'boolean', description: 'Se true, apenas valida arquivo e impressora sem gastar papel.' },
+      },
+    },
+  },
 ];
 
 async function executeTool(name, args = {}) {
@@ -446,6 +459,150 @@ async function executeTool(name, args = {}) {
       });
       if (!saveRes.ok) return { ok: false, error: saveRes.data?.error || saveRes.error || 'Erro ao salvar SVG.' };
       return { ok: true, path: saveRes.data.path, widthPx: svgRes.widthPx, heightPx: svgRes.heightPx, message: `Arte exportada com sucesso para ${saveRes.data.path}` };
+    }
+    case 'draw_print': {
+      let targetPng = String(args.filePath || '').trim();
+      if (targetPng && !fs.existsSync(targetPng)) {
+        const desktopCand = path.join(os.homedir(), 'Desktop', targetPng);
+        if (fs.existsSync(desktopCand)) targetPng = desktopCand;
+      }
+
+      if (!targetPng) {
+        // Export current 2T Draw canvas directly to crisp PNG via WebView SVG->Canvas (preserving exact fonts/styles!)
+        const svgRes = await callBridge('getSvgExport', {});
+        if (!svgRes.ok || !svgRes.svg) {
+          return { ok: false, error: svgRes.error || 'Não consegui exportar o desenho atual do 2T Draw para impressão.' };
+        }
+        const renderJs = `(() => new Promise((resolve) => {
+          try {
+            const svgStr = ${JSON.stringify(svgRes.svg)};
+            const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const img = new Image();
+            img.onload = () => {
+              const w = Math.max(800, Math.min(2400, img.naturalWidth || 1200));
+              const h = Math.max(800, Math.min(2400, img.naturalHeight || 1200));
+              const c = document.createElement('canvas');
+              c.width = w; c.height = h;
+              const ctx = c.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              URL.revokeObjectURL(url);
+              resolve({ ok: true, dataUrl: c.toDataURL('image/png') });
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); resolve({ ok: false, error: 'Erro ao renderizar SVG em PNG.' }); };
+            img.src = url;
+          } catch (e) { resolve({ ok: false, error: String(e) }); }
+        }))()`;
+        const pngEval = await evalJs(renderJs);
+        const dataUrl = pngEval?.result?.dataUrl || '';
+        const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        if (!b64) {
+          return { ok: false, error: 'Falha ao rasterizar o desenho do 2T Draw para PNG antes de imprimir.' };
+        }
+        targetPng = path.join(os.homedir(), 'Desktop', `2TDraw_Impressao_${Date.now()}.png`);
+        fs.writeFileSync(targetPng, Buffer.from(b64, 'base64'));
+      }
+
+      if (!fs.existsSync(targetPng)) {
+        return { ok: false, error: `Arquivo não encontrado para impressão: ${targetPng}` };
+      }
+
+      const copies = Math.max(1, Math.min(20, Math.round(Number(args.copies) || 1)));
+      const printerName = String(args.printerName || '').trim();
+      const dryRun = Boolean(args.dryRun);
+
+      const psScript = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+$filePath = $env:TWOTDRAW_PRINT_FILE
+$reqPrinter = $env:TWOTDRAW_PRINT_PRINTER
+$copies = [int]$env:TWOTDRAW_PRINT_COPIES
+$dryRun = $env:TWOTDRAW_PRINT_DRYRUN -eq '1'
+$ps = New-Object System.Drawing.Printing.PrinterSettings
+$printers = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters)
+if ($printers.Count -eq 0) { throw "Nenhuma impressora instalada no Windows." }
+$chosen = ''
+if ($reqPrinter) {
+  $chosen = ($printers | Where-Object { $_ -like "*$reqPrinter*" } | Select-Object -First 1)
+  if (-not $chosen) { throw "Impressora nao encontrada: $reqPrinter" }
+} else {
+  if ($ps.PrinterName -and $ps.PrinterName -notmatch 'Microsoft Print to PDF|OneNote|XPS|Fax') {
+    $chosen = $ps.PrinterName
+  } else {
+    $chosen = ($printers | Where-Object { $_ -notmatch 'Microsoft Print to PDF|OneNote|XPS|Fax' } | Select-Object -First 1)
+    if (-not $chosen) { $chosen = $ps.PrinterName }
+  }
+}
+if ($dryRun) {
+  @{ ok = $true; dryRun = $true; file = $filePath; printer = $chosen; copies = $copies; printers = $printers } | ConvertTo-Json -Depth 3 -Compress
+  exit 0
+}
+$img = [System.Drawing.Image]::FromFile($filePath)
+try {
+  $doc = New-Object System.Drawing.Printing.PrintDocument
+  $doc.DocumentName = [System.IO.Path]::GetFileName($filePath)
+  $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+  $doc.PrinterSettings.PrinterName = $chosen
+  if (-not $doc.PrinterSettings.IsValid) { throw "Impressora invalida ou offline: $chosen" }
+  $doc.PrinterSettings.Copies = [int16]$copies
+  if ($img.Width -gt $img.Height) { $doc.DefaultPageSettings.Landscape = $true }
+  $doc.add_PrintPage({
+    param($sender, $e)
+    $b = $e.MarginBounds
+    $r = [math]::Min($b.Width / [double]$img.Width, $b.Height / [double]$img.Height)
+    $w = [int]([math]::Round($img.Width * $r))
+    $h = [int]([math]::Round($img.Height * $r))
+    $x = $b.Left + [int](($b.Width - $w) / 2)
+    $y = $b.Top + [int](($b.Height - $h) / 2)
+    $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $e.Graphics.DrawImage($img, $x, $y, $w, $h)
+    $e.HasMorePages = $false
+  })
+  $doc.Print()
+  $doc.Dispose()
+  @{ ok = $true; file = $filePath; printer = $chosen; copies = $copies } | ConvertTo-Json -Compress
+} finally {
+  $img.Dispose()
+}
+`;
+      return await new Promise((resolve) => {
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', psScript],
+          {
+            timeout: 25000,
+            windowsHide: true,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              TWOTDRAW_PRINT_FILE: targetPng,
+              TWOTDRAW_PRINT_PRINTER: printerName,
+              TWOTDRAW_PRINT_COPIES: String(copies),
+              TWOTDRAW_PRINT_DRYRUN: dryRun ? '1' : '0'
+            }
+          },
+          (err, stdout, stderr) => {
+            if (err) {
+              resolve({ ok: false, error: `Falha ao imprimir no Windows: ${(stderr || err?.message || '').trim().slice(0, 180)}` });
+              return;
+            }
+            const line = String(stdout || '').trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{'));
+            try {
+              const parsed = line ? JSON.parse(line) : { ok: true, file: targetPng, printer: printerName || 'padrão', copies };
+              resolve({
+                ...parsed,
+                message: dryRun
+                  ? `Simulação de impressão pronta para "${path.basename(targetPng)}" na impressora ${parsed.printer}.`
+                  : `Pronto! Enviei o desenho "${path.basename(targetPng)}" direto para a impressora ${parsed.printer} (${copies} cópia${copies > 1 ? 's' : ''}).`
+              });
+            } catch {
+              resolve({ ok: true, file: targetPng, message: `Enviei "${path.basename(targetPng)}" para a impressora do Windows.` });
+            }
+          }
+        );
+      });
     }
     default:
       return { ok: false, error: `Ferramenta desconhecida: ${name}` };

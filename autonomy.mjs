@@ -5,11 +5,53 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { recallRelevantMemories, findConsolidationTarget } from './semantic_memory.mjs';
 
-const VISION_MODEL_LADDER = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
+const VISION_MODEL_LADDER = [
+  'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-latest'
+];
+const visionDeadModels = new Map(); // model -> expiresAt (skip 404 for 60m, 429 for 3m)
 
-async function callGeminiVisionLadder(apiKey, bodyObj, timeoutMs = 14000) {
+async function translateFreePtBr(text) {
+  const clean = String(text || '').trim().slice(0, 1400);
+  if (!clean) return '';
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t&q=${encodeURIComponent(clean)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return clean;
+    const json = await res.json();
+    const out = Array.isArray(json?.[0]) ? json[0].map((s) => (Array.isArray(s) ? s[0] : '')).join('') : '';
+    return out.trim() || clean;
+  } catch {
+    return clean;
+  }
+}
+
+function cleanOcrForSpeech(rawText = '') {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= 4);
+  // Filter noisy tiny chrome/taskbar fragments while keeping real readable sentences/paragraphs
+  const kept = lines.filter(
+    (l) =>
+      !/^(file|edit|view|window|help|workspace|settings|plugins|automations|new conversation|open ide|unread|idle|por|ptb|\d{1,2}:\d{2}|\d{2}\/\d{2}\/\d{4})$/i.test(l)
+  );
+  const joined = (kept.length ? kept : lines).join(' ').replace(/\s+/g, ' ').trim();
+  return joined.slice(0, 1500);
+}
+
+async function callGeminiVisionLadder(apiKey, bodyObj, timeoutMs = 8000) {
+  const now = Date.now();
   let lastStatus = 0;
   for (const model of VISION_MODEL_LADDER) {
+    const blockedUntil = visionDeadModels.get(model) || 0;
+    if (blockedUntil > now) {
+      lastStatus = 429;
+      continue;
+    }
     try {
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const res = await fetch(apiUrl, {
@@ -19,10 +61,19 @@ async function callGeminiVisionLadder(apiKey, bodyObj, timeoutMs = 14000) {
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (res.ok) {
+        visionDeadModels.delete(model);
         return { ok: true, model, data: await res.json() };
       }
       lastStatus = res.status;
-      if (res.status === 404 || res.status === 429 || res.status === 503 || res.status === 500) {
+      if (res.status === 404) {
+        visionDeadModels.set(model, Date.now() + 60 * 60 * 1000);
+        continue;
+      }
+      if (res.status === 429) {
+        visionDeadModels.set(model, Date.now() + 3 * 60 * 1000);
+        continue;
+      }
+      if (res.status === 503 || res.status === 500) {
         continue;
       }
       return { ok: false, status: res.status };
@@ -41,6 +92,45 @@ function normalizeText(str) {
     .trim();
 }
 
+const MEMORY_MAX_CHARS = 200_000;
+const PROMPT_CORE_CHARS = 900;
+const PROMPT_INDEX_CHARS = 420;
+const PROMPT_MAX_PER_CATEGORY = 6;
+const MAX_VALUE_LENGTH = 380;
+const SESSION_SUMMARY_MAX = 3;
+
+const LONG_TERM_CATEGORIES = ['identity', 'preferences', 'projects', 'relationships', 'wishes', 'notes'];
+const IDENTITY_FIELDS = ['name', 'age', 'birthday', 'city', 'job', 'language', 'school', 'nationality'];
+const CATEGORY_LABELS = {
+  preferences: 'Preferences',
+  projects: 'Active projects / goals',
+  relationships: 'People in their life',
+  wishes: 'Wishes / plans',
+  notes: 'Notes'
+};
+
+function emptyLongTermMemory() {
+  return {
+    identity: {},
+    preferences: {},
+    projects: {},
+    relationships: {},
+    wishes: {},
+    notes: {},
+    sessions: []
+  };
+}
+
+function mapLegacyCategory(cat) {
+  const c = normalizeText(cat);
+  if (['identity', 'identidade', 'perfil', 'pessoal'].includes(c)) return 'identity';
+  if (['preferences', 'preferencia', 'preferencias', 'gosto', 'gostos', 'auto_aprendido'].includes(c)) return 'preferences';
+  if (['projects', 'projeto', 'projetos', 'trabalho', 'objetivo', 'objetivos'].includes(c)) return 'projects';
+  if (['relationships', 'familia', 'relacionamento', 'relacionamentos', 'pessoas', 'amigos'].includes(c)) return 'relationships';
+  if (['wishes', 'desejos', 'planos', 'sonhos'].includes(c)) return 'wishes';
+  return 'notes';
+}
+
 const DEFAULT_AUTONOMY_DATA = {
   memories: [
     {
@@ -50,6 +140,20 @@ const DEFAULT_AUTONOMY_DATA = {
       createdAt: new Date().toISOString()
     }
   ],
+  longTermMemory: {
+    identity: {},
+    preferences: {},
+    projects: {},
+    relationships: {
+      pyetro: {
+        value: 'Filho pequeno do usuário que adora jogos de PC.',
+        updated: new Date().toISOString().slice(0, 10)
+      }
+    },
+    wishes: {},
+    notes: {},
+    sessions: []
+  },
   reminders: [],
   routines: [
     {
@@ -85,15 +189,63 @@ export function createAutonomyManager({ baseDir, getConfig, executeTool, psWorke
   const STORE_PATH = path.join(baseDir, 'autonomy_data.json');
   const HISTORY_PATH = path.join(baseDir, 'history.json');
 
+  function normalizeLongTerm(raw, legacyMemories = []) {
+    const base = emptyLongTermMemory();
+    if (raw && typeof raw === 'object') {
+      for (const cat of LONG_TERM_CATEGORIES) {
+        if (raw[cat] && typeof raw[cat] === 'object' && !Array.isArray(raw[cat])) {
+          base[cat] = { ...raw[cat] };
+        }
+      }
+      if (Array.isArray(raw.sessions)) {
+        base.sessions = raw.sessions.slice(-SESSION_SUMMARY_MAX);
+      }
+    }
+    // Migrate legacy flat memories into categorized longTermMemory if not already present
+    for (const m of legacyMemories || []) {
+      if (!m?.fact) continue;
+      const cat = mapLegacyCategory(m.category);
+      const key = String(m.key || m.id || normalizeText(m.fact).slice(0, 32).replace(/[^a-z0-9]+/g, '_')).replace(/^_+|_+$/g, '') || 'nota';
+      if (!base[cat][key]) {
+        base[cat][key] = {
+          value: String(m.fact).slice(0, MAX_VALUE_LENGTH),
+          updated: String(m.updatedAt || m.createdAt || new Date().toISOString()).slice(0, 10)
+        };
+      }
+    }
+    return base;
+  }
+
+  function trimLongTermToLimit(ltm) {
+    if (JSON.stringify(ltm).length <= MEMORY_MAX_CHARS) return ltm;
+    const entries = [];
+    for (const cat of LONG_TERM_CATEGORIES) {
+      for (const [key, entry] of Object.entries(ltm[cat] || {})) {
+        if (entry && typeof entry === 'object' && 'value' in entry) {
+          entries.push({ cat, key, updated: entry.updated || '0000-00-00' });
+        }
+      }
+    }
+    entries.sort((a, b) => a.updated.localeCompare(b.updated));
+    for (const item of entries) {
+      if (JSON.stringify(ltm).length <= MEMORY_MAX_CHARS) break;
+      delete ltm[item.cat][item.key];
+    }
+    return ltm;
+  }
+
   function loadStore() {
     try {
       if (!fs.existsSync(STORE_PATH)) {
-        fs.writeFileSync(STORE_PATH, JSON.stringify(DEFAULT_AUTONOMY_DATA, null, 2), 'utf8');
-        return structuredClone(DEFAULT_AUTONOMY_DATA);
+        const initial = structuredClone(DEFAULT_AUTONOMY_DATA);
+        fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+        return initial;
       }
       const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
+      const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
       return {
-        memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+        memories,
+        longTermMemory: normalizeLongTerm(parsed.longTermMemory, memories),
         reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
         routines: Array.isArray(parsed.routines) ? parsed.routines : structuredClone(DEFAULT_AUTONOMY_DATA.routines)
       };
@@ -103,11 +255,273 @@ export function createAutonomyManager({ baseDir, getConfig, executeTool, psWorke
   }
 
   function saveStore(store) {
+    if (store.longTermMemory) {
+      store.longTermMemory = trimLongTermToLimit(store.longTermMemory);
+    }
     fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
     return store;
   }
 
-  // --- 1. Long-Term Memory ---
+  // --- 1. Long-Term Memory (Mark-LVII 3-Tier Budget + Structured + Semantic Fallback) ---
+  function entryValue(entry) {
+    if (entry && typeof entry === 'object') return String(entry.value ?? '').trim();
+    return String(entry ?? '').trim();
+  }
+
+  function prettyKey(key) {
+    return String(key || '').replace(/_/g, ' ').trim();
+  }
+
+  function saveStructuredMemory(category = 'notes', key = '', value = '', opts = {}) {
+    const cleanVal = String(value || '').trim().slice(0, MAX_VALUE_LENGTH);
+    let cleanKey = String(key || '').trim();
+    let cat = mapLegacyCategory(category);
+    if (LONG_TERM_CATEGORIES.includes(String(category || '').trim().toLowerCase())) {
+      cat = String(category).trim().toLowerCase();
+    }
+    if (!cleanKey || !cleanVal) {
+      return { ok: false, error: 'Informe chave e valor para salvar na memória.' };
+    }
+
+    const cfg = getConfig ? getConfig() : {};
+    const asstLower = normalizeText(opts.assistantName || cfg?.assistantName || 'Tattoo');
+    const ownerLower = normalizeText(opts.ownerName || '');
+    const keyLower = normalizeText(cleanKey);
+    const valLower = normalizeText(cleanVal);
+
+    // Guard 1: never store assistant's own name under user identity
+    if (cat === 'identity' && asstLower && valLower === asstLower) {
+      return { ok: true, ignored: true, silent: true, message: 'Ignorado nome do assistente em identity.' };
+    }
+    // Guard 2: never let a guest/child/family member overwrite the owner's identity/name
+    const isIdentityNameKey = ['name', 'user_name', 'preferred_name', 'custom_name', 'full_name', 'nome'].includes(keyLower);
+    const speakerRole = opts.speaker?.role || '';
+    if (cat === 'identity' && isIdentityNameKey && (
+      (speakerRole && speakerRole !== 'owner') ||
+      (ownerLower && !ownerLower.includes(valLower) && !valLower.includes(ownerLower))
+    )) {
+      const slug = valLower.replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'pessoa';
+      cat = 'relationships';
+      cleanKey = slug;
+    }
+
+    const store = loadStore();
+    const ltm = store.longTermMemory || emptyLongTermMemory();
+    const today = new Date().toISOString().slice(0, 10);
+    const prev = ltm[cat]?.[cleanKey];
+    const changed = !prev || entryValue(prev) !== cleanVal;
+
+    ltm[cat][cleanKey] = { value: cleanVal, updated: today };
+    store.longTermMemory = ltm;
+
+    // Keep flat memories list in sync for UI & legacy endpoints
+    const flatIdx = store.memories.findIndex((m) => m.category === cat && m.key === cleanKey);
+    const flatFact = `${prettyKey(cleanKey)}: ${cleanVal}`;
+    if (flatIdx >= 0) {
+      store.memories[flatIdx].fact = flatFact;
+      store.memories[flatIdx].updatedAt = new Date().toISOString();
+    } else {
+      store.memories.unshift({
+        id: `${cat}-${cleanKey}`.slice(0, 32),
+        category: cat,
+        key: cleanKey,
+        fact: flatFact,
+        createdAt: new Date().toISOString()
+      });
+    }
+    if (changed) saveStore(store);
+    return {
+      ok: true,
+      silent: true,
+      category: cat,
+      key: cleanKey,
+      value: cleanVal,
+      message: `Remembered: ${cat}/${cleanKey} = ${cleanVal}`
+    };
+  }
+
+  function formatMemoryForPrompt() {
+    const store = loadStore();
+    const memory = store.longTermMemory || emptyLongTermMemory();
+    const coreLines = [];
+
+    // 1. Identity - always, in full
+    const identity = memory.identity || {};
+    for (const field of IDENTITY_FIELDS) {
+      const val = entryValue(identity[field]);
+      if (!val) continue;
+      if (field === 'language') {
+        coreLines.push(
+          `Has spoken to you in: ${val} (an observation about the past — always answer in the language of their CURRENT message)`
+        );
+      } else {
+        coreLines.push(`${field.charAt(0).toUpperCase() + field.slice(1)}: ${val}`);
+      }
+    }
+    for (const [k, entry] of Object.entries(identity)) {
+      if (IDENTITY_FIELDS.includes(k)) continue;
+      const val = entryValue(entry);
+      if (val) {
+        const label = prettyKey(k);
+        coreLines.push(`${label.charAt(0).toUpperCase() + label.slice(1)}: ${val}`);
+      }
+    }
+
+    // 2. Everything else, most recently updated first
+    const rest = [];
+    for (const cat of Object.keys(CATEGORY_LABELS)) {
+      for (const [key, entry] of Object.entries(memory[cat] || {})) {
+        const val = entryValue(entry);
+        if (!val) continue;
+        const updated = (entry && typeof entry === 'object' ? entry.updated : '') || '0000-00-00';
+        rest.push({ updated, cat, key, val });
+      }
+    }
+    rest.sort((a, b) => b.updated.localeCompare(a.updated));
+
+    let used = coreLines.reduce((acc, l) => acc + l.length + 1, 0);
+    const shown = {};
+    const overflow = {};
+    const perCatUsed = {};
+
+    for (const item of rest) {
+      const pKey = prettyKey(item.key);
+      const label = pKey.charAt(0).toUpperCase() + pKey.slice(1);
+      const line = `  - ${label}: ${item.val}`;
+      if ((perCatUsed[item.cat] || 0) < PROMPT_MAX_PER_CATEGORY && used + line.length + 1 <= PROMPT_CORE_CHARS) {
+        if (!shown[item.cat]) shown[item.cat] = [];
+        shown[item.cat].push(line);
+        perCatUsed[item.cat] = (perCatUsed[item.cat] || 0) + 1;
+        used += line.length + 1;
+      } else {
+        if (!overflow[item.cat]) overflow[item.cat] = [];
+        overflow[item.cat].push(pKey);
+      }
+    }
+
+    // Interleaved table of contents across categories
+    const indexed = [];
+    const cats = Object.keys(CATEGORY_LABELS).filter((c) => overflow[c]?.length);
+    const cursor = Object.fromEntries(cats.map((c) => [c, 0]));
+    while (cats.length > 0) {
+      for (let i = cats.length - 1; i >= 0; i--) {
+        const c = cats[i];
+        const idx = cursor[c];
+        if (idx >= overflow[c].length) {
+          cats.splice(i, 1);
+        } else {
+          indexed.push(overflow[c][idx]);
+          cursor[c] = idx + 1;
+        }
+      }
+    }
+
+    for (const [cat, label] of Object.entries(CATEGORY_LABELS)) {
+      if (shown[cat]?.length) {
+        coreLines.push('');
+        coreLines.push(`${label}:`);
+        coreLines.push(...shown[cat]);
+      }
+    }
+
+    if (coreLines.length === 0 && indexed.length === 0) return '';
+
+    const out = [
+      '[O QUE VOCÊ SABE SOBRE ESTA PESSOA — use naturalmente, nunca recite como uma lista]',
+      ...coreLines
+    ];
+
+    if (indexed.length > 0) {
+      let budget = PROMPT_INDEX_CHARS;
+      const names = [];
+      for (const n of indexed) {
+        if (budget - n.length - 2 < 0) break;
+        names.push(n);
+        budget -= n.length + 2;
+      }
+      if (names.length > 0) {
+        out.push('');
+        out.push('[ALSO REMEMBERED — valores ocultos. Chame recall_memory com uma palavra-chave antes de dizer que não sabe]');
+        const extra = indexed.length > names.length ? ` (+${indexed.length - names.length} mais)` : '';
+        out.push(names.join(', ') + extra);
+      }
+    }
+
+    return out.join('\n') + '\n';
+  }
+
+  function searchStructuredMemory(query = '', limit = 8) {
+    const store = loadStore();
+    const memory = store.longTermMemory || emptyLongTermMemory();
+    const words = normalizeText(query).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+    const rows = [];
+
+    for (const cat of LONG_TERM_CATEGORIES) {
+      for (const [key, entry] of Object.entries(memory[cat] || {})) {
+        const val = entryValue(entry);
+        if (!val) continue;
+        if (words.length === 0) {
+          rows.push({ score: 1, cat, key, val });
+          continue;
+        }
+        const hayKey = normalizeText(prettyKey(key));
+        const hayVal = normalizeText(val);
+        let score = 0;
+        for (const w of words) {
+          if (w === hayKey) score += 10;
+          else if (hayKey.includes(w)) score += 6;
+          if (hayVal.includes(w)) score += 3;
+          if (cat.includes(w)) score += 1;
+        }
+        if (score > 0) rows.push({ score, cat, key, val });
+      }
+    }
+
+    if (rows.length === 0 && query) {
+      // Fallback to semantic similarity over flat memories
+      const sem = recallRelevantMemories(query, store.memories, { topK: limit });
+      if (sem.length > 0) {
+        return `Memórias encontradas para '${query}':\n` + sem.map((m) => `${m.category || 'geral'}: ${m.fact}`).join('\n');
+      }
+      return `Nada salvo sobre '${query}'.`;
+    }
+    if (rows.length === 0) return 'Ainda não há nada salvo na memória sobre esta pessoa.';
+
+    rows.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+    const sliced = rows.slice(0, Math.max(1, limit));
+    const lines = sliced.map((r) => `${r.cat}/${prettyKey(r.key)}: ${r.val}`);
+    const head = query ? `Fatos salvos para '${query}':` : 'Tudo que está salvo atualmente:';
+    const more = rows.length > sliced.length ? `\n(+${rows.length - sliced.length} mais — busque com uma palavra-chave mais específica)` : '';
+    return `${head}\n${lines.join('\n')}${more}`;
+  }
+
+  function saveSessionSummary(summary, language = 'pt-BR') {
+    const clean = String(summary || '').trim().slice(0, 280);
+    if (!clean) return { ok: false };
+    const store = loadStore();
+    const ltm = store.longTermMemory || emptyLongTermMemory();
+    const sessions = Array.isArray(ltm.sessions) ? ltm.sessions : [];
+    sessions.push({
+      date: new Date().toISOString().slice(0, 10),
+      summary: clean,
+      language
+    });
+    ltm.sessions = sessions.slice(-SESSION_SUMMARY_MAX);
+    store.longTermMemory = ltm;
+    saveStore(store);
+    return { ok: true, count: ltm.sessions.length };
+  }
+
+  function popLastSession() {
+    const store = loadStore();
+    const ltm = store.longTermMemory || emptyLongTermMemory();
+    if (!Array.isArray(ltm.sessions) || ltm.sessions.length === 0) return null;
+    const entry = ltm.sessions.pop();
+    store.longTermMemory = ltm;
+    saveStore(store);
+    return entry;
+  }
+
   function rememberFact(fact, category = 'geral') {
     const clean = String(fact || '').trim();
     if (!clean) return { ok: false, error: 'Informe o que devo lembrar.' };
@@ -121,9 +535,18 @@ export function createAutonomyManager({ baseDir, getConfig, executeTool, psWorke
     const consol = findConsolidationTarget(clean, store.memories, 0.56);
     if (consol?.target) {
       consol.target.previousFact = consol.target.fact;
-      consol.target.fact = clean.slice(0, 300);
+      consol.target.fact = clean.slice(0, MAX_VALUE_LENGTH);
       consol.target.category = String(category || consol.target.category || 'geral').trim().slice(0, 30);
       consol.target.updatedAt = new Date().toISOString();
+      store.longTermMemory = normalizeLongTerm(store.longTermMemory, store.memories);
+      const ltmCat = mapLegacyCategory(consol.target.category);
+      const ltmKey = consol.target.key || consol.target.id;
+      if (ltmKey) {
+        store.longTermMemory[ltmCat][ltmKey] = {
+          value: consol.target.fact,
+          updated: new Date().toISOString().slice(0, 10)
+        };
+      }
       saveStore(store);
       return {
         ok: true,
@@ -136,11 +559,11 @@ export function createAutonomyManager({ baseDir, getConfig, executeTool, psWorke
     const item = {
       id: crypto.randomUUID().slice(0, 8),
       category: String(category || 'geral').trim().slice(0, 30),
-      fact: clean.slice(0, 300),
+      fact: clean.slice(0, MAX_VALUE_LENGTH),
       createdAt: new Date().toISOString()
     };
     store.memories.unshift(item);
-    if (store.memories.length > 80) store.memories = store.memories.slice(0, 80);
+    store.longTermMemory = normalizeLongTerm(store.longTermMemory, [item]);
     saveStore(store);
     return { ok: true, status: 'MEMORIA_SALVA', memory: item, message: `Beleza! Guardei na minha memória: "${item.fact}".` };
   }
@@ -1212,7 +1635,7 @@ using System.Runtime.InteropServices;
 public class DpiCap { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
 "@
 [void][DpiCap]::SetProcessDPIAware()
-$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -1247,24 +1670,146 @@ $bmp.Dispose()
   }
 
   async function translateScreenText(focusHint = '') {
-    const cfg = getConfig();
-    if (!cfg.apiKey) return { ok: false, error: 'Chave da Gemini API não configurada.' };
+    return await readScreenTextAloud({ focus: focusHint, translateToPtBr: true });
+  }
 
-    const screenImg = await getFastScreenImage();
+  async function readScreenTextAloud({ focus = '', translateToPtBr = false } = {}) {
+    const cfg = getConfig();
+
+    // Always prefer a fresh high-res desktop capture so we read the exact text on screen right now
+    let screenImg = null;
+    if (!process.env.TATTOO_DATA_DIR) {
+      const freshPng = await captureScreenPngBase64().catch(() => '');
+      if (freshPng && freshPng.length > 200) {
+        screenImg = { base64: freshPng, mimeType: 'image/png' };
+      }
+    }
+    if (!screenImg) {
+      screenImg = await getFastScreenImage();
+    }
     if (!screenImg) return { ok: false, error: 'Não foi possível capturar a tela agora.' };
 
+    let fgNote = '';
+    if (!process.env.TATTOO_DATA_DIR) {
+      const fg = await getForegroundWindowInfo().catch(() => null);
+      if (fg?.title || fg?.processName) {
+        fgNote = `Janela ativa no Windows: "${String(fg.title || '').slice(0, 90)}" (${fg.processName || 'app'}). `;
+      }
+    }
+
+    const prompt = translateToPtBr
+      ? `Você é o leitor e tradutor por voz do Tattoo. ${fgNote}` +
+        (focus ? `Foco pedido pelo usuário: ${focus}. ` : '') +
+        'Leia TODOS os textos, legendas, diálogos de vídeo/jogo, mensagens ou parágrafos visíveis em destaque na tela em outro idioma (inglês, espanhol, japonês, etc.) e traduza fielmente para português do Brasil natural, fluido e pronto para ser lido em voz alta. ' +
+        'Se o texto principal já estiver em português, leia-o diretamente de forma limpa. ' +
+        'Ignore menus laterais, barras de endereço, botões de janela e símbolos de markdown; devolva APENAS o texto limpo para narração em voz alta.'
+      : `Você é o leitor de tela em voz alta do Tattoo (Modo Leitura). ${fgNote}` +
+        (focus ? `Foco pedido pelo usuário: ${focus}. ` : '') +
+        'Leia fielmente o conteúdo textual principal visível na tela (parágrafos, matéria, resposta visível do Antigravity, e-mail, nota ou documento em destaque). ' +
+        'NÃO faça um resumo vago de uma linha — leia o texto real de forma clara e natural para ser ouvido em voz alta, ignorando apenas menus, barra de tarefas, ícones, código bruto sem pedido e marcações markdown. ' +
+        'Se o texto estiver em outro idioma, traduza naturalmente para português do Brasil ao ler.';
+
+    if (cfg.apiKey) {
+      try {
+        const vRes = await callGeminiVisionLadder(
+          cfg.apiKey,
+          {
+            generationConfig: {
+              temperature: 0.15,
+              maxOutputTokens: 1200,
+              thinkingConfig: { thinkingBudget: 0 }
+            },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { inlineData: { mimeType: screenImg.mimeType, data: screenImg.base64 } },
+                  { text: prompt }
+                ]
+              }
+            ]
+          },
+          7000
+        );
+
+        if (vRes.ok) {
+          const data = vRes.data;
+          const text = (data?.candidates?.[0]?.content?.parts || [])
+            .filter((p) => p && typeof p.text === 'string' && !p.thought)
+            .map((p) => p.text)
+            .join('\n')
+            .replace(/[*_`#]/g, '')
+            .replace(/\s+\n/g, '\n')
+            .trim();
+
+          if (text) {
+            return {
+              ok: true,
+              status: translateToPtBr ? 'TELA_TRADUZIDA' : 'TELA_LIDA',
+              readAloud: true,
+              source: 'screen_vision',
+              text,
+              translation: text,
+              message: text
+            };
+          }
+        }
+      } catch {}
+    }
+
+    // Zero-quota offline fallback via local Indra OCR (+ free Google Translate when translating!)
+    if (localOcr?.isInstalled?.()) {
+      try {
+        const ext = screenImg.mimeType === 'image/jpeg' ? '.jpg' : '.png';
+        const ocrRes = await localOcr.ocrImageBase64(screenImg.base64, ext);
+        if (ocrRes?.ok && ocrRes.text) {
+          const cleaned = cleanOcrForSpeech(ocrRes.text);
+          if (cleaned) {
+            const finalTxt = translateToPtBr ? await translateFreePtBr(cleaned) : cleaned;
+            return {
+              ok: true,
+              status: translateToPtBr ? 'TELA_TRADUZIDA_OFFLINE' : 'TELA_LIDA_OFFLINE',
+              engine: 'indra-ocr',
+              readAloud: true,
+              source: 'indra_ocr',
+              text: finalTxt,
+              translation: finalTxt,
+              message: finalTxt
+            };
+          }
+        }
+      } catch {}
+    }
+
+    return { ok: false, error: 'Não consegui ler o texto da tela agora (cota temporária da visão atingida e OCR offline indisponível).' };
+  }
+
+  async function readScreenSubtitleTick({ recentLines = [], focus = '' } = {}) {
+    const cfg = getConfig();
+    if (!cfg.apiKey) return { ok: false, silent: true, error: 'Chave da Gemini API não configurada.' };
+
+    const screenImg = await getFastScreenImage();
+    if (!screenImg) return { ok: true, silent: true, text: '' };
+
+    const recentCtx = Array.isArray(recentLines) && recentLines.length
+      ? `\nFrases/legendas JÁ lidas recentemente (NÃO repita se o texto na tela for igual ou quase igual):\n- ${recentLines.slice(-4).join('\n- ')}`
+      : '';
+
     const prompt =
-      'Você está olhando a tela atual do computador do usuário (possivelmente um jogo do Pyetro, um site ou aplicativo). ' +
-      (focusHint ? `Foco pedido pelo usuário: ${focusHint}. ` : '') +
-      'Identifique qualquer balão de diálogo, texto de missão, instrução, menu ou mensagem escrita em outro idioma (como inglês, espanhol ou japonês) em destaque na tela e traduza tudo para português do Brasil claro, natural e fácil de entender (ideal para falar em voz alta para uma criança como o Pyetro). ' +
-      'Se a tela já estiver em português, apenas leia/resuma o texto principal pedido. Seja direto e objetivo, sem markdown.';
+      'Você é um tradutor simultâneo visual de legendas e textos em outros idiomas na tela do PC.\n' +
+      (focus ? `Foco: ${focus}.\n` : '') +
+      'Procure por legendas de vídeo/filme/YouTube, balões de diálogo de jogo ou frases curtas em destaque em OUTRO IDIOMA (inglês, espanhol, japonês, francês, etc.).\n' +
+      'Se houver uma legenda ou fala NOVA em outro idioma que ainda NÃO foi lida, responda APENAS com a tradução natural, curta e limpa em português do Brasil (pronta para falar em voz alta, sem aspas, sem prefixo, sem markdown).\n' +
+      'Se NÃO houver legenda/texto novo em outro idioma, ou se for igual ao que já foi lido, responda EXATAMENTE: [SILENCIO]' +
+      recentCtx;
 
     try {
       const vRes = await callGeminiVisionLadder(
         cfg.apiKey,
         {
           generationConfig: {
-            temperature: 0.2,
+            temperature: 0.15,
+            maxOutputTokens: 220,
             thinkingConfig: { thinkingBudget: 0 }
           },
           contents: [
@@ -1277,24 +1822,24 @@ $bmp.Dispose()
             }
           ]
         },
-        15000
+        12000
       );
-
       if (!vRes.ok) {
-        return { ok: false, error: `Falha na análise de visão (HTTP ${vRes.status || 'timeout'}).` };
+        return { ok: false, silent: true, error: `Visão HTTP ${vRes.status || 'timeout'}` };
       }
-      const data = vRes.data;
-      const text = (data?.candidates?.[0]?.content?.parts || [])
+      const raw = (vRes.data?.candidates?.[0]?.content?.parts || [])
         .filter((p) => p && typeof p.text === 'string' && !p.thought)
         .map((p) => p.text)
-        .join('\n')
+        .join(' ')
+        .replace(/[*_`#"]/g, '')
         .trim();
 
-      return text
-        ? { ok: true, status: 'TELA_TRADUZIDA', translation: text, message: text }
-        : { ok: false, error: 'Não encontrei texto legível em outro idioma na tela.' };
+      if (!raw || /\[?\s*SIL[EÊ]NCIO\s*\]?/i.test(raw)) {
+        return { ok: true, silent: true, text: '', model: vRes.model };
+      }
+      return { ok: true, silent: false, text: raw, model: vRes.model };
     } catch (err) {
-      return { ok: false, error: `Erro ao ler tela: ${err?.message || err}` };
+      return { ok: false, silent: true, error: err?.message || String(err) };
     }
   }
 
@@ -1750,6 +2295,10 @@ $batteryPct = if ($bat) { $bat.EstimatedChargeRemaining } else { $null }
     const store = loadStore();
     return {
       memories: store.memories,
+      memoryPrompt: formatMemoryForPrompt(),
+      lastSession: Array.isArray(store.longTermMemory?.sessions) && store.longTermMemory.sessions.length > 0
+        ? store.longTermMemory.sessions[store.longTermMemory.sessions.length - 1]
+        : null,
       activeReminders: store.reminders
         .filter((r) => !r.fired)
         .sort((a, b) => new Date(a.triggerAt) - new Date(b.triggerAt)),
@@ -1759,6 +2308,11 @@ $batteryPct = if ($bat) { $bat.EstimatedChargeRemaining } else { $null }
 
   return {
     rememberFact,
+    saveStructuredMemory,
+    formatMemoryForPrompt,
+    searchStructuredMemory,
+    saveSessionSummary,
+    popLastSession,
     forgetFact,
     listMemories,
     recallMemories,
@@ -1780,6 +2334,8 @@ $batteryPct = if ($bat) { $bat.EstimatedChargeRemaining } else { $null }
     captureScreenPngBase64,
     getFastScreenImage,
     translateScreenText,
+    readScreenTextAloud,
+    readScreenSubtitleTick,
     extractCodeFromScreen,
     getSystemStatus,
     getForegroundWindowInfo,

@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('auraDesktop', {
   isElectron: true,
   setExpanded: (expanded) => ipcRenderer.invoke('aura:set-expanded', Boolean(expanded)),
+  setWorkWide: (wide) => ipcRenderer.invoke('aura:set-work-wide', Boolean(wide)),
   moveBy: (dx, dy) => ipcRenderer.send('aura:move-by', { dx: Math.round(dx), dy: Math.round(dy) }),
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('aura:set-always-on-top', Boolean(flag)),
   getStartWithWindows: () => ipcRenderer.invoke('aura:get-start-with-windows'),

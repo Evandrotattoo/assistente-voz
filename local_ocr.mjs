@@ -15,7 +15,7 @@ const ALT_VENV_PYTHON = path.join(__dirname, '.venv', 'Scripts', 'python.exe');
  * Runs Datalab's lightweight CPU ONNX OCR (~114MB) for instant offline reading of
  * boletos, Pix codes, receipts, screenshots, and scanned PDFs with zero API quota!
  */
-export function createLocalOcrManager({ onLog = null } = {}) {
+export function createLocalOcrManager({ idleUnloadMs = 5 * 60 * 1000, onLog = null } = {}) {
   let proc = null;
   let ready = false;
   let startPromise = null;
@@ -23,7 +23,24 @@ export function createLocalOcrManager({ onLog = null } = {}) {
   let stdoutBuf = '';
   let stderrTail = '';
   let lastError = '';
+  let idleTimer = null;
   const pending = new Map();
+
+  function armIdleUnload() {
+    if (idleTimer) clearTimeout(idleTimer);
+    if (!idleUnloadMs || idleUnloadMs <= 0) return;
+    idleTimer = setTimeout(() => {
+      if (proc && !proc.killed) {
+        if (pending.size === 0) {
+          log('idle_unload', { idleMs: idleUnloadMs });
+          shutdown();
+        } else {
+          armIdleUnload();
+        }
+      }
+    }, idleUnloadMs);
+    if (typeof idleTimer.unref === 'function') idleTimer.unref();
+  }
 
   function log(event, detail = {}) {
     if (typeof onLog === 'function') {
@@ -107,6 +124,7 @@ export function createLocalOcrManager({ onLog = null } = {}) {
             settled = true;
             clearTimeout(bootTimer);
             ready = true;
+            armIdleUnload();
             log('ready', { loadMs: msg.loadMs, version: msg.version });
             resolve({ ok: true, loadMs: msg.loadMs });
             continue;
@@ -122,6 +140,7 @@ export function createLocalOcrManager({ onLog = null } = {}) {
             const entry = pending.get(msg.id);
             pending.delete(msg.id);
             clearTimeout(entry.timer);
+            armIdleUnload();
             entry.resolve(msg);
           }
         }
@@ -144,6 +163,10 @@ export function createLocalOcrManager({ onLog = null } = {}) {
       });
 
       proc.on('exit', (code) => {
+        if (idleTimer) {
+          clearTimeout(idleTimer);
+          idleTimer = null;
+        }
         ready = false;
         proc = null;
         rejectAll(`Indra OCR encerrou (code=${code}).`);
@@ -166,6 +189,7 @@ export function createLocalOcrManager({ onLog = null } = {}) {
   async function runOp(payload, timeoutMs = 30000) {
     const boot = await ensureStarted();
     if (!boot.ok) return { ok: false, error: boot.error };
+    armIdleUnload();
     return new Promise((resolve) => {
       if (!proc?.stdin || proc.stdin.destroyed) {
         resolve({ ok: false, error: 'Indra OCR parado.' });
@@ -174,6 +198,7 @@ export function createLocalOcrManager({ onLog = null } = {}) {
       const id = nextId++;
       const timer = setTimeout(() => {
         pending.delete(id);
+        armIdleUnload();
         resolve({ ok: false, error: 'Timeout no Indra OCR.' });
       }, timeoutMs);
       pending.set(id, { resolve, reject: (err) => resolve({ ok: false, error: err?.message || String(err) }), timer });
@@ -191,8 +216,10 @@ export function createLocalOcrManager({ onLog = null } = {}) {
     return await runOp({ op: 'ocr_file', path: filePath, max_pages: maxPages }, 45000);
   }
 
-  async function ocrImageBase64(imageBase64, ext = '.png') {
-    return await runOp({ op: 'ocr_base64', image_b64: imageBase64, ext }, 25000);
+  async function ocrImageBase64(imageBase64, ext = '.png', crop = null) {
+    const payload = { op: 'ocr_base64', image_b64: imageBase64, ext };
+    if (crop && typeof crop === 'object') payload.crop = crop;
+    return await runOp(payload, 25000);
   }
 
   function getStatus() {
@@ -200,11 +227,16 @@ export function createLocalOcrManager({ onLog = null } = {}) {
       ok: true,
       installed: isInstalled(),
       ready: Boolean(ready && proc && !proc.killed),
+      idleUnloadMs,
       lastError: lastError || null
     };
   }
 
   function shutdown() {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
     ready = false;
     rejectAll('Indra OCR encerrado.');
     if (proc) {

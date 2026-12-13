@@ -96,6 +96,24 @@ def main():
                         print(json.dumps({"id": req_id, "ok": False, "error": "Imagem base64 vazia."}), flush=True)
                         continue
                     raw_bytes = base64.b64decode(b64)
+                    crop = req.get("crop")
+                    if isinstance(crop, dict):
+                        try:
+                            from PIL import Image
+                            import io as _io
+                            im = Image.open(_io.BytesIO(raw_bytes))
+                            w, h = im.size
+                            l_pct = max(0.0, min(0.85, float(crop.get("left", 0.0) or 0.0)))
+                            t_pct = max(0.0, min(0.85, float(crop.get("top", 0.0) or 0.0)))
+                            r_pct = max(l_pct + 0.15, min(1.0, float(crop.get("right", 1.0) or 1.0)))
+                            b_pct = max(t_pct + 0.15, min(1.0, float(crop.get("bottom", 1.0) or 1.0)))
+                            cropped = im.crop((int(w * l_pct), int(h * t_pct), int(w * r_pct), int(h * b_pct)))
+                            out_buf = _io.BytesIO()
+                            cropped.save(out_buf, format="PNG")
+                            raw_bytes = out_buf.getvalue()
+                            ext = ".png"
+                        except Exception:
+                            pass
                     fd, tmp_path = tempfile.mkstemp(prefix="tattoo_indra_", suffix=ext)
                     with os.fdopen(fd, "wb") as f:
                         f.write(raw_bytes)

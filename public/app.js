@@ -42,17 +42,25 @@ const HYBRID_VOICE_TOOLS = [
   {
     name: 'controle_rapido',
     description:
-      'Executa controles instantâneos sem esperar IA: abas e rolagem no navegador (next_tab, prev_tab, close_tab, new_tab, reopen_tab, browser_back, browser_forward, browser_refresh, scroll_down, scroll_up), mídia/volume do PC (volume_up, volume_down, volume_set, mute, play_pause, next_track, prev_track, get_time, who_is_speaking para saber exatamente quem está falando pela biometria vocal, lock_screen, cancel_task) ou controles do próprio app Tattoo (start_vision para ligar os olhos/ver monitor em tempo real, stop_vision para fechar os olhos/parar de ver a tela, open_menu, open_chat, open_tasks, open_autonomy, open_settings, close_drawer, hide_orb, show_orb, voice_volume, mute_mic, unmute_mic, start_game_audio, stop_game_audio, start_music_lyrics, stop_music_lyrics, diagnose, restart_app, quit_app).',
+      'Executa controles instantâneos sem esperar IA: abas e rolagem no navegador (next_tab, prev_tab, close_tab, new_tab, reopen_tab, browser_back, browser_forward, browser_refresh, scroll_down, scroll_up), mídia/volume/atalhos do PC (volume_up, volume_down, volume_set, mute, play_pause, next_track, prev_track, shortcut, get_time, who_is_speaking para saber exatamente quem está falando pela biometria vocal, lock_screen, cancel_task, undo_last para desfazer a última ação no disco, free_ram para liberar RAM descarregando motores locais ociosos, list_printers para listar impressoras), Modo Leitura por Voz (read_screen, read_tab, read_antigravity, read_clipboard, translate_screen) ou controles do próprio app Tattoo (ag_focus_on para ativar Modo Foco Antigravity, ag_focus_off para desativar Modo Foco Antigravity, start_vision para ligar os olhos/ver monitor em tempo real, stop_vision para fechar os olhos/parar de ver a tela, start_screen_translator para ler e traduzir legendas/textos em outros idiomas na tela continuamente por voz, stop_screen_translator para parar a tradução de legendas na tela, open_menu, open_chat, open_tasks, open_autonomy, open_settings, close_drawer, hide_orb, show_orb, voice_volume, mute_mic, unmute_mic, start_game_audio, stop_game_audio, start_music_lyrics, stop_music_lyrics, diagnose, restart_app, quit_app).',
     parameters: {
       type: 'OBJECT',
       properties: {
         acao: {
           type: 'STRING',
-          description: 'Ação rápida exata (ex: next_tab, prev_tab, close_tab, new_tab, reopen_tab, browser_back, browser_forward, browser_refresh, scroll_down, scroll_up, start_vision, stop_vision, volume_up, volume_down, volume_set, play_pause, next_track, get_time, cancel_task, open_menu, close_drawer, hide_orb, show_orb, voice_volume, start_game_audio, stop_game_audio, start_music_lyrics, stop_music_lyrics, diagnose, restart_app, quit_app).'
+          description: 'Ação rápida exata (ex: read_screen, read_tab, read_antigravity, read_clipboard, translate_screen, shortcut, who_is_speaking, ag_focus_on, ag_focus_off, start_screen_translator, stop_screen_translator, undo_last, free_ram, list_printers, next_tab, prev_tab, close_tab, new_tab, reopen_tab, browser_back, browser_forward, browser_refresh, scroll_down, scroll_up, start_vision, stop_vision, volume_up, volume_down, volume_set, play_pause, next_track, get_time, cancel_task, open_menu, close_drawer, hide_orb, show_orb, voice_volume, start_game_audio, stop_game_audio, start_music_lyrics, stop_music_lyrics, diagnose, restart_app, quit_app).'
         },
         valor: {
           type: 'NUMBER',
           description: 'Valor numérico opcional (ex: porcentagem de volume 0-100, voice_volume 0-150 ou linhas de rolagem).'
+        },
+        key: {
+          type: 'STRING',
+          description: 'Opcional para acao="shortcut": tecla ou atalho (ex: ctrl+p, enter, esc).'
+        },
+        target_app: {
+          type: 'STRING',
+          description: 'Opcional para acao="shortcut": aplicativo alvo (ex: Bloco de Notas).'
         }
       },
       required: ['acao']
@@ -61,14 +69,53 @@ const HYBRID_VOICE_TOOLS = [
   {
     name: 'ask_antigravity',
     description:
-      'Comunicação direta com o aplicativo Antigravity (programação/projetos): mode="app" (padrão) foca o Antigravity e envia a mensagem na conversa visível (use new_conversation=true se pedir nova conversa); mode="status" checa o que o Antigravity está fazendo; mode="background" roda em segundo plano.',
+      'Comunicação direta com o aplicativo Antigravity (programação/projetos): mode="app" (padrão) foca o Antigravity e envia a mensagem na conversa visível (use new_conversation=true se pedir nova conversa e refine=true para refinar o prompt tecnicamente); mode="approve" aprova/clica Allow/Proceed no Antigravity; mode="reject" recusa/cancela no Antigravity; mode="status" checa o que o Antigravity está fazendo; mode="background" roda em segundo plano.',
     parameters: {
       type: 'OBJECT',
       properties: {
         instruction: { type: 'STRING', description: 'Mensagem ou tarefa completa para enviar ao Antigravity.' },
-        mode: { type: 'STRING', description: 'app (padrão), status ou background.' },
-        new_conversation: { type: 'BOOLEAN', description: 'Se true, abre nova conversa no Antigravity.' }
+        mode: { type: 'STRING', description: 'app (padrão), approve, reject, status ou background.' },
+        new_conversation: { type: 'BOOLEAN', description: 'Se true, abre nova conversa no Antigravity.' },
+        refine: { type: 'BOOLEAN', description: 'Se true, refina a fala em um prompt técnico estruturado antes de enviar ao Antigravity.' }
       }
+    }
+  },
+  {
+    name: 'save_memory',
+    description:
+      'Salva silenciosamente um fato duradouro sobre o usuário na memória de longo prazo (sem anunciar em voz alta). Categorias: identity, preferences, projects, relationships, wishes, notes.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        category: {
+          type: 'STRING',
+          description: 'identity, preferences, projects, relationships, wishes ou notes'
+        },
+        key: {
+          type: 'STRING',
+          description: 'Chave curta em snake_case (ex: city, coffee, pyetro_game, current_project)'
+        },
+        value: {
+          type: 'STRING',
+          description: 'Valor conciso do fato lembrado.'
+        }
+      },
+      required: ['category', 'key', 'value']
+    }
+  },
+  {
+    name: 'recall_memory',
+    description:
+      'Consulta a memória de longo prazo por palavra-chave (use sempre antes de dizer que não sabe algo listado em [ALSO REMEMBERED]).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: {
+          type: 'STRING',
+          description: 'Palavra-chave ou assunto a buscar na memória (vazio lista tudo).'
+        }
+      },
+      required: ['query']
     }
   }
 ];
@@ -398,8 +445,13 @@ const muteBtnLabel = document.getElementById('muteBtnLabel');
 const screenBtn = document.getElementById('screenBtn');
 const screenBtnLabel = document.getElementById('screenBtnLabel');
 const lyricsBtn = document.getElementById('lyricsBtn');
-const audioTranslatorBtn = document.getElementById('audioTranslatorBtn');
+const audioTranslatorBtn = null;
+const screenTranslatorBtn = document.getElementById('screenTranslatorBtn');
+const readScreenBtn = document.getElementById('readScreenBtn');
+const readAgBtn = document.getElementById('readAgBtn');
 const agNarrateBtn = document.getElementById('agNarrateBtn');
+const agFocusBtn = document.getElementById('agFocusBtn');
+const orbAgFocusBadge = document.getElementById('orbAgFocusBadge');
 const whatsappBtn = document.getElementById('whatsappBtn');
 const waAutoReadBtn = document.getElementById('waAutoReadBtn');
 const voiceVolumeSlider = document.getElementById('voiceVolumeSlider');
@@ -409,6 +461,24 @@ const listenModePills = document.getElementById('listenModePills');
 const pttHoldBtn = document.getElementById('pttHoldBtn');
 const noiseGateSlider = document.getElementById('noiseGateSlider');
 const noiseGateValue = document.getElementById('noiseGateValue');
+const workLinksBadge = document.getElementById('workLinksBadge');
+const workLinksSummary = document.getElementById('workLinksSummary');
+const workLivePill = document.getElementById('workLivePill');
+const workLinksSvg = document.getElementById('workLinksSvg');
+const workCoreOrb = document.getElementById('workCoreOrb');
+const workOrbCanvas = document.getElementById('workOrbCanvas');
+const workNodesLayer = document.getElementById('workNodesLayer');
+const workCardTitle = document.getElementById('workCardTitle');
+const workCardState = document.getElementById('workCardState');
+const workCardProgressFill = document.getElementById('workCardProgressFill');
+const workCardDetail = document.getElementById('workCardDetail');
+const workExpandBtn = document.getElementById('workExpandBtn');
+const workInputForm = document.getElementById('workInputForm');
+const workTextInput = document.getElementById('workTextInput');
+const workSendBtn = document.getElementById('workSendBtn');
+const workMenuSwitches = document.getElementById('workMenuSwitches');
+const workToolSwitches = document.getElementById('workToolSwitches');
+const workDragHeader = document.getElementById('workDragHeader');
 const micDeviceSelect = document.getElementById('micDeviceSelect');
 const refreshMicsBtn = document.getElementById('refreshMicsBtn');
 const micMeterFill = document.getElementById('micMeterFill');
@@ -657,12 +727,22 @@ let translatorTtsWatchdog = null;
 let translatorErrorCount = 0;
 let translatorRecentHistory = [];
 let translatorDetectedAudio = false;
+let screenTranslatorActive = false;
+let screenTranslatorTimer = null;
+let screenTranslatorInFlight = false;
+let screenTranslatorHistory = [];
+let readingAloudOneShot = false;
+
+// Exclusive Active Tool Mode Coordinator ('idle' | 'screen_translator' | 'audio_translator')
+let activeToolMode = 'idle';
 
 let activeUserBubble = null;
 let activeAssistantBubble = null;
 let cancelledToolIds = new Set();
+const inFlightToolAborts = new Map(); // callId -> { controller, isBrain }
 let lastUiVersion = { css: 0, html: 0, js: 0 };
 let agLiveNarrate = true;
+let agFocusMode = false;
 let waAutoRead = true;
 let lastWaEventId = '';
 let waEventsInitialized = false;
@@ -735,6 +815,248 @@ async function setDrawerOpen(open) {
 
 function toggleDrawer() {
   setDrawerOpen(!document.body.classList.contains('drawer-open'));
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// --- Modo Trabalho: Grafo Radial Extensível de Ferramentas (Estado Natural = Voz + Cérebro) ---
+const WORK_MODE_TOOLS = [
+  { id: 'voice', label: 'Voz / Audição', icon: '🎙️', natural: true, match: /voice|mic|audio|speech|who_is_speaking/i },
+  { id: 'files', label: 'Arquivos & Notas', icon: '📁', match: /files_and_folders|create_text_file|read_text_file|bloco|notepad|pasta|arquivo|pdf|imprimir|print/i },
+  { id: 'apps', label: 'Apps & Janelas', icon: '🪟', match: /app_control|window_control|open_windows_app|close_windows_app|list_open_apps/i },
+  { id: 'keyboard', label: 'Teclado & Mouse', icon: '⌨️', match: /keyboard_and_mouse|windows_ui|shortcut|type_text|press_key|click|scroll/i },
+  { id: 'web', label: 'Web & Abas', icon: '🌐', match: /google_search|browser_tabs|browser_cdp|web_and_media|youtube|pesquis|aba|navegador|site/i },
+  { id: 'vision', label: 'Visão & Leitura', icon: '👁️', match: /look_at_screen|translate_and_vision|vision|read_screen|read_tab|leitura|traduz/i },
+  { id: 'whatsapp', label: 'WhatsApp', icon: '💬', match: /whatsapp|zap/i },
+  { id: 'memory', label: 'Memória & Tarefas', icon: '🧠', match: /memory_and_history|tasks_and_notes|reminders|lembrete|tarefa|memoria/i },
+  { id: 'system', label: 'Sistema & PC', icon: '⚙️', match: /pc_system|autonomy_and_routines|autonomy_rules|free_ram|list_printers|health|ram|cpu/i },
+  { id: 'antigravity', label: 'Antigravity', icon: '✦', match: /ask_antigravity|antigravity/i },
+  { id: 'obsidian', label: 'Obsidian', icon: '📓', match: /mcp_obsidian|obsidian/i },
+  { id: 'studio', label: '2T Draw / Studio', icon: '🎨', match: /mcp_2tdraw|mcp_2tstudio|mcp_media_pro|2tdraw|2tstudio|desenh/i }
+];
+
+let workResetTimer = null;
+let workOrb3d = null;
+const workDisabledTools = new Set(
+  (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('tattoo_work_disabled_tools') || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  })()
+);
+
+function saveWorkDisabledTools() {
+  try {
+    localStorage.setItem('tattoo_work_disabled_tools', JSON.stringify(Array.from(workDisabledTools)));
+  } catch {}
+}
+
+function renderWorkSidebarSwitches() {
+  if (workMenuSwitches) {
+    const menuModes = [
+      { id: 'vision', label: 'Olhos em Tempo Real', icon: '👁️', active: Boolean(screenStream), onToggle: () => screenBtn?.click() },
+      { id: 'screen_tr', label: 'Legendas Tela', icon: '🌐', active: Boolean(screenTranslatorActive), onToggle: () => screenTranslatorBtn?.click() },
+      { id: 'ag_narr', label: 'Narrar Antigravity', icon: '📢', active: Boolean(agLiveNarrate), onToggle: () => agNarrateBtn?.click() },
+      { id: 'ag_focus', label: 'Foco Antigravity', icon: '✦', active: Boolean(agFocusMode), onToggle: () => agFocusBtn?.click() },
+      { id: 'wa_read', label: 'WhatsApp Auto-Ler', icon: '💬', active: Boolean(waAutoRead), onToggle: () => waAutoReadBtn?.click() },
+      { id: 'lyrics', label: 'Letras de Música', icon: '🎵', active: Boolean(lyricsBtn?.classList.contains('active')), onToggle: () => lyricsBtn?.click() }
+    ];
+    workMenuSwitches.innerHTML = menuModes
+      .map(
+        (m) => `
+      <div class="work-switch-row" data-work-menu="${m.id}" title="${escapeHtml(m.label)}">
+        <div class="work-switch-meta"><span>${m.icon}</span><span>${escapeHtml(m.label)}</span></div>
+        <span class="work-toggle-pill ${m.active ? 'on' : ''}"></span>
+      </div>`
+      )
+      .join('');
+    workMenuSwitches.querySelectorAll('[data-work-menu]').forEach((row) => {
+      const id = row.getAttribute('data-work-menu');
+      const item = menuModes.find((m) => m.id === id);
+      if (item) {
+        row.addEventListener('click', () => {
+          item.onToggle();
+          setTimeout(renderWorkSidebarSwitches, 180);
+        });
+      }
+    });
+  }
+
+  if (workToolSwitches) {
+    workToolSwitches.innerHTML = WORK_MODE_TOOLS.map((t) => {
+      const isOn = t.natural || !workDisabledTools.has(t.id);
+      return `
+      <div class="work-switch-row" data-work-tool="${t.id}" title="${t.natural ? 'Estado natural sempre ativo' : `Ativar/desativar ${t.label}`}">
+        <div class="work-switch-meta"><span>${t.icon}</span><span>${escapeHtml(t.label)}</span></div>
+        <span class="work-toggle-pill ${isOn ? 'on' : ''}"></span>
+      </div>`;
+    }).join('');
+    workToolSwitches.querySelectorAll('[data-work-tool]').forEach((row) => {
+      const id = row.getAttribute('data-work-tool');
+      if (id === 'voice') return;
+      row.addEventListener('click', () => {
+        if (workDisabledTools.has(id)) workDisabledTools.delete(id);
+        else workDisabledTools.add(id);
+        saveWorkDisabledTools();
+        renderWorkSidebarSwitches();
+        renderWorkModeGraph(['voice'], 'natural');
+      });
+    });
+  }
+}
+
+function ensureWorkOrb3d() {
+  if (!workOrb3d && workOrbCanvas) {
+    workOrb3d = new AuraOrb3D(workOrbCanvas);
+  }
+  return workOrb3d;
+}
+
+function renderWorkModeGraph(activeIds = [], phase = 'natural') {
+  if (!workNodesLayer || !workLinksSvg) return;
+  const orb = ensureWorkOrb3d();
+  if (orb) {
+    orb.setState({
+      mode: phase === 'active' ? 'thinking' : phase === 'returning' ? 'speaking' : 'idle',
+      energy: phase === 'active' ? 0.65 : phase === 'returning' ? 0.5 : 0.12
+    });
+  }
+  const total = WORK_MODE_TOOLS.length;
+  const cx = 320;
+  const cy = 190;
+  const rx = 235;
+  const ry = 142;
+  const activeSet = new Set(activeIds);
+
+  let svgHtml = '';
+  let nodesHtml = '';
+  let activeLinksCount = 0;
+
+  WORK_MODE_TOOLS.forEach((tool, idx) => {
+    const angle = -Math.PI / 2 + (idx / total) * Math.PI * 2;
+    const x = cx + Math.cos(angle) * rx;
+    const y = cy + Math.sin(angle) * ry;
+    const pctX = ((x / 640) * 100).toFixed(2);
+    const pctY = ((y / 380) * 100).toFixed(2);
+
+    // Organic curved Bezier control point perpendicular to the radial line
+    const midX = (cx + x) / 2;
+    const midY = (cy + y) / 2;
+    const curveSign = idx % 2 === 0 ? 1 : -1;
+    const perpX = -(y - cy) * 0.16 * curveSign;
+    const perpY = (x - cx) * 0.16 * curveSign;
+    const qx = midX + perpX;
+    const qy = midY + perpY;
+
+    const isDisabled = !tool.natural && workDisabledTools.has(tool.id);
+    const isHit = !isDisabled && activeSet.has(tool.id);
+    const isNatural = Boolean(tool.natural) && phase === 'natural';
+    const cls = isDisabled ? 'disabled' : isHit ? (phase === 'returning' ? 'returning' : 'active') : isNatural ? 'natural' : '';
+    if (cls && cls !== 'disabled') activeLinksCount++;
+
+    const pathId = `work-path-${tool.id}`;
+    svgHtml += `<path id="${pathId}" d="M ${cx} ${cy} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}" class="work-link-line ${cls}" />`;
+
+    if (cls === 'active' || cls === 'returning') {
+      const dotColor = cls === 'returning' ? '#38bdf8' : '#34d399';
+      const keyPts = cls === 'returning' ? '1;0' : '0;1';
+      svgHtml += `<circle r="4.2" fill="${dotColor}" style="filter:drop-shadow(0 0 6px ${dotColor})"><animateMotion dur="0.9s" repeatCount="indefinite" keyPoints="${keyPts}" keyTimes="0;1" calcMode="linear"><mpath href="#${pathId}" /></animateMotion></circle>`;
+    }
+
+    nodesHtml += `
+      <div class="work-node ${cls}" style="left:${pctX}%;top:${pctY}%" title="${escapeHtml(tool.label)}">
+        <div class="work-node-circle">${tool.icon}</div>
+        <span class="work-node-label">${escapeHtml(tool.label)}</span>
+      </div>`;
+  });
+
+  workLinksSvg.innerHTML = svgHtml;
+  workNodesLayer.innerHTML = nodesHtml;
+
+  if (workLinksBadge) workLinksBadge.textContent = String(activeLinksCount);
+  if (workLinksSummary) workLinksSummary.textContent = `${activeLinksCount} de ${total} links ativos`;
+  if (workCoreOrb) workCoreOrb.classList.toggle('busy', phase === 'active' || phase === 'returning');
+  if (workLivePill) {
+    workLivePill.classList.toggle('busy', phase === 'active');
+    workLivePill.textContent = phase === 'active' ? '● EXECUTANDO' : phase === 'returning' ? '● RETORNANDO' : '● NATURAL';
+  }
+}
+
+function inferWorkNodesFromTool(toolName = '', args = {}, steps = []) {
+  const haystack = [
+    toolName,
+    args?.acao || args?.action || '',
+    args?.pedido || args?.instruction || args?.app_name || '',
+    ...(Array.isArray(steps) ? steps.map((s) => `${s.tool || ''} ${s.action || ''}`) : [])
+  ].join(' ');
+  const matched = WORK_MODE_TOOLS.filter((t) => !t.natural && t.match.test(haystack)).map((t) => t.id);
+  return matched.length > 0 ? matched : ['system'];
+}
+
+function workModeOnToolStart(toolName, args = {}) {
+  if (workResetTimer) {
+    clearTimeout(workResetTimer);
+    workResetTimer = null;
+  }
+  const activeIds = inferWorkNodesFromTool(toolName, args, []);
+  const label = String(args?.pedido || args?.instruction || args?.acao || args?.action || toolName).slice(0, 56);
+  renderWorkModeGraph(activeIds, 'active');
+  if (workCardTitle) workCardTitle.textContent = `Foco exclusivo: ${label}`;
+  if (workCardState) {
+    workCardState.textContent = 'EXECUTANDO';
+    workCardState.classList.add('running');
+  }
+  if (workCardProgressFill) workCardProgressFill.style.width = '58%';
+  if (workCardDetail) {
+    const names = WORK_MODE_TOOLS.filter((t) => activeIds.includes(t.id)).map((t) => t.label).join(' + ');
+    workCardDetail.textContent = `Comunicação direta com: ${names}. Demais ferramentas em repouso.`;
+  }
+}
+
+function workModeOnToolEnd(toolName, result = {}) {
+  const steps = Array.isArray(result?.steps) ? result.steps : [];
+  const activeIds = inferWorkNodesFromTool(toolName, {}, steps);
+  renderWorkModeGraph(activeIds, 'returning');
+  if (workCardState) {
+    workCardState.textContent = result?.ok === false ? 'FALHA' : 'CONCLUÍDO';
+    workCardState.classList.remove('running');
+  }
+  if (workCardProgressFill) workCardProgressFill.style.width = '100%';
+  if (workCardDetail) {
+    workCardDetail.textContent = String(result?.spokenSummary || result?.message || result?.error || 'Resposta entregue. Voltando ao estado natural...').slice(0, 140);
+  }
+  if (workResetTimer) clearTimeout(workResetTimer);
+  workResetTimer = setTimeout(() => {
+    resetWorkModeNatural();
+  }, 2200);
+}
+
+function resetWorkModeNatural() {
+  if (workResetTimer) {
+    clearTimeout(workResetTimer);
+    workResetTimer = null;
+  }
+  renderWorkSidebarSwitches();
+  renderWorkModeGraph(['voice'], 'natural');
+  if (workCardTitle) workCardTitle.textContent = 'Estado natural — Audição e Cérebro';
+  if (workCardState) {
+    workCardState.textContent = 'AGUARDANDO';
+    workCardState.classList.remove('running');
+  }
+  if (workCardProgressFill) workCardProgressFill.style.width = '0%';
+  if (workCardDetail) {
+    workCardDetail.textContent = 'Todas as ferramentas em repouso. Peça uma função para focar exclusivamente nela e retornar ao estado natural.';
+  }
 }
 
 function setStatus(text, stateClass = '') {
@@ -853,7 +1175,8 @@ async function triggerRoutineFromUi(name) {
           }
         }
       }
-      await loadTasksAndNotes();
+      resetWorkModeNatural();
+await loadTasksAndNotes();
     } else {
       appendTranscriptBubble('tool', `⚠ ${result.error || 'Falha ao rodar rotina.'}`);
     }
@@ -1128,6 +1451,7 @@ function applyConfigToUI() {
     soundEffectsToggle.checked = config.soundEffects !== false;
   }
   applyAgLiveNarrate(config.agLiveNarrate !== false, false);
+  applyAgFocusMode(config.agFocusMode === true, false, false);
   applyWaAutoRead(config.waAutoRead !== false, false);
   if (waConfirmBeforeSendToggle) {
     waConfirmBeforeSendToggle.checked = config.waConfirmBeforeSend === true;
@@ -1163,9 +1487,7 @@ function applyConfigToUI() {
   const sacEl = document.getElementById('systemAudioCancelToggle');
   if (nfEl) nfEl.checked = nearFieldMic;
   if (sacEl) sacEl.checked = systemAudioCancel;
-  const pttsToggle = document.getElementById('usePocketTtsTranslatorToggle');
   const pttsVoice = document.getElementById('pocketTtsVoiceSelect');
-  if (pttsToggle) pttsToggle.checked = config.usePocketTtsTranslator !== false;
   if (pttsVoice && config.pocketTtsVoice) pttsVoice.value = config.pocketTtsVoice;
   selectedMicDeviceId = typeof config.micDeviceId === 'string' ? config.micDeviceId : '';
   populateMicrophoneDevices().catch(() => {});
@@ -1196,6 +1518,42 @@ function applyAgLiveNarrate(enabled, persist = false) {
     }).catch(() => {});
   }
   if (agLiveNarrate) flushAntigravityNarrations();
+}
+
+function applyAgFocusMode(enabled, persist = false, reconnectIfLive = false, reconnectDelayMs = 0) {
+  const nextVal = Boolean(enabled);
+  const changed = nextVal !== agFocusMode;
+  agFocusMode = nextVal;
+  if (config) config.agFocusMode = agFocusMode;
+  if (agFocusBtn) {
+    agFocusBtn.classList.toggle('active', agFocusMode);
+    agFocusBtn.innerHTML = agFocusMode ? '<span>✦ Foco Antigravity ON</span>' : '<span>✦ Foco Antigravity</span>';
+  }
+  if (orbAgFocusBadge) {
+    orbAgFocusBadge.classList.toggle('hidden', !agFocusMode);
+  }
+  if (antigravityPill) {
+    antigravityPill.classList.toggle('focus-mode', agFocusMode);
+    if (agFocusMode && !antigravityPill.classList.contains('working')) {
+      antigravityPill.textContent = '✦ Foco Antigravity';
+    } else if (!agFocusMode && antigravityPill.textContent.includes('Foco Antigravity')) {
+      antigravityPill.textContent = 'Antigravity conectado';
+    }
+  }
+  if (persist) {
+    fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agFocusMode })
+    }).catch(() => {});
+  }
+  if (changed && reconnectIfLive && sessionActive) {
+    const doReconnect = () => {
+      if (sessionActive) openLiveWebSocket();
+    };
+    if (reconnectDelayMs > 0) setTimeout(doReconnect, reconnectDelayMs);
+    else doReconnect();
+  }
 }
 
 function applyWaAutoRead(enabled, persist = false) {
@@ -1640,19 +1998,23 @@ function sendAntigravityNarration(text, eventType = 'update') {
   // Nunca usar window.speechSynthesis aqui para não misturar uma segunda voz com a voz real do Tattoo.
   if (!ws || ws.readyState !== WebSocket.OPEN || !setupDone) return false;
   const label =
-    eventType === 'direct'
-      ? 'RECADO DIRETO'
-      : eventType === 'done'
-        ? 'CONCLUÍDO'
-        : eventType === 'error'
-          ? 'AVISO'
-          : eventType === 'start'
-            ? 'INICIADO'
-            : 'PROGRESSO';
+    eventType === 'permission'
+      ? 'AUTORIZAÇÃO PENDENTE'
+      : eventType === 'direct'
+        ? 'RECADO DIRETO'
+        : eventType === 'done'
+          ? 'RESPOSTA NA TELA'
+          : eventType === 'error'
+            ? 'AVISO'
+            : 'ATUALIZAÇÃO';
   const promptPrefix =
-    eventType === 'direct'
-      ? `[RECADO DIRETO DO ANTIGRAVITY] Fale isso diretamente para o usuário com a sua voz natural em português do Brasil (sem chamar ferramentas): `
-      : `[MONITORAMENTO ANTIGRAVITY - ${label}] Informe o usuário rapidamente em 1 frase curta e natural sobre o que o Antigravity acabou de fazer (não chame nenhuma ferramenta): `;
+    eventType === 'permission'
+      ? `[AUTORIZAÇÃO PENDENTE NO ANTIGRAVITY] Avise o usuário imediatamente de forma clara e natural que o Antigravity está aguardando autorização ou permissão dele na tela (e pergunte se ele quer aprovar, sem chamar ferramentas): `
+      : eventType === 'direct'
+        ? `[RECADO DIRETO DO ANTIGRAVITY] Fale isso diretamente para o usuário com a sua voz natural em português do Brasil (sem chamar ferramentas): `
+        : eventType === 'done'
+          ? `[RESPOSTA VISÍVEL DO ANTIGRAVITY] Leia de forma natural e direta para o usuário o que o Antigravity respondeu na tela (sem mencionar bastidores técnicos nem chamar ferramentas): `
+          : `[AVISO ANTIGRAVITY - ${label}] Informe o usuário rapidamente em 1 frase curta e natural (não chame nenhuma ferramenta): `;
   try {
     grantDirectTurnPermission(0);
     ws.send(
@@ -1754,25 +2116,24 @@ async function pollAntigravityLiveFeed() {
     let spokenCandidate = null;
     const directCandidates = [];
     let hasCompletedTask = false;
-    const chatVisibleTypes = new Set(['direct', 'done', 'error', 'start', 'edit', 'write']);
+    const chatVisibleTypes = new Set(['permission', 'direct', 'done', 'error']);
     for (const ev of events) {
       if (ev.type === 'done' && ev.fullResponse) {
         appendAntigravityCard(ev.fullResponse, ev.toolsUsed || []);
       } else if (chatVisibleTypes.has(ev.type)) {
-        const icon = ev.type === 'direct' ? '💬' : ev.type === 'done' ? '✅' : ev.type === 'error' ? '⚠' : ev.type === 'start' ? '🚀' : '🤖';
+        const icon = ev.type === 'permission' ? '🔐' : ev.type === 'direct' ? '💬' : ev.type === 'done' ? '✅' : '⚠';
         appendTranscriptBubble('tool', `${icon} Antigravity: ${ev.text}`);
       } else {
         logLiveDiagnostic(`AG: ${ev.text}`);
       }
       if (ev.type === 'done') hasCompletedTask = true;
       if (ev.speak) {
-        if (ev.type === 'direct') directCandidates.push(ev);
+        if (ev.type === 'direct' || ev.type === 'permission') directCandidates.push(ev);
         else spokenCandidate = ev;
       }
     }
 
-    // Recados diretos têm prioridade e não podem ser engolidos por um 'done'/'start'
-    // que chegue no mesmo lote. Se vieram vários, todos entram na fila em ordem.
+    // Recados diretos e pedidos de autorização têm prioridade máxima.
     if (directCandidates.length > 1) {
       for (const ev of directCandidates) enqueueAntigravityNarration(ev.text, ev.type);
     } else if (directCandidates.length === 1) {
@@ -1787,13 +2148,15 @@ async function pollAntigravityLiveFeed() {
     if (spokenCandidate && agLiveNarrate) {
       const now = Date.now();
       const urgent =
+        spokenCandidate.type === 'permission' ||
         spokenCandidate.type === 'direct' ||
         spokenCandidate.type === 'done' ||
-        spokenCandidate.type === 'error' ||
-        spokenCandidate.type === 'start';
+        spokenCandidate.type === 'error';
       if (urgent || now - lastAgSpokenTs >= 22000) {
         lastAgSpokenTs = now;
-        if (spokenCandidate.type === 'done' || spokenCandidate.type === 'direct') playUiChime('action');
+        if (spokenCandidate.type === 'permission' || spokenCandidate.type === 'done' || spokenCandidate.type === 'direct') {
+          playUiChime('action');
+        }
         speakAntigravityUpdate(spokenCandidate.text, spokenCandidate.type);
       }
     }
@@ -1891,7 +2254,8 @@ function renderTasks(tasks) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ done: cb.checked })
       });
-      await loadTasksAndNotes();
+      resetWorkModeNatural();
+await loadTasksAndNotes();
     });
 
     const span = document.createElement('span');
@@ -1904,7 +2268,8 @@ function renderTasks(tasks) {
     delBtn.title = 'Remover tarefa';
     delBtn.addEventListener('click', async () => {
       await fetch(`/api/tasks/${encodeURIComponent(task.id)}`, { method: 'DELETE' });
-      await loadTasksAndNotes();
+      resetWorkModeNatural();
+await loadTasksAndNotes();
     });
 
     li.append(cb, span, delBtn);
@@ -1948,7 +2313,8 @@ function renderNotes(notes) {
     delBtn.title = 'Apagar nota';
     delBtn.addEventListener('click', async () => {
       await fetch(`/api/notes/${encodeURIComponent(note.id)}`, { method: 'DELETE' });
-      await loadTasksAndNotes();
+      resetWorkModeNatural();
+await loadTasksAndNotes();
     });
 
     actions.append(copyBtn, delBtn);
@@ -3419,15 +3785,15 @@ function captureAndBroadcastVisionFrame({ force = false, highRes = false, reason
   }
 
   const diffScore = computeFrameDiffScore(screenVideo);
-  const heartbeatMs = Math.max(18000, visionIntervalMs * 5);
-  const changed = diffScore >= 9.5;
+  const heartbeatMs = Math.max(10000, visionIntervalMs * 3);
+  const changed = diffScore >= 3.5;
   const heartbeatDue = now - visionLastSendTs >= heartbeatMs;
 
   if (!force && !changed && !heartbeatDue) {
     return null;
   }
 
-  const wantHighRes = Boolean(highRes || reason === 'brain_task' || reason === 'snap');
+  const wantHighRes = Boolean(highRes || reason === 'brain_task' || reason === 'snap' || reason === 'tool_done');
   const captured = captureCurrentVisionFrameBase64(wantHighRes);
   if (!captured || !captured.base64) return null;
 
@@ -3437,9 +3803,15 @@ function captureAndBroadcastVisionFrame({ force = false, highRes = false, reason
   visionFramesSent += 1;
 
   const liveOpen = Boolean(ws && ws.readyState === WebSocket.OPEN && setupDone);
-  const explicitWsPush = reason === 'snap' || reason === 'start' || reason === 'already_on' || reason === 'text_turn';
-  // Throttle Live WS video frames to at most 1 every 10s (keeps context lean & voice latency sub-second!)
-  const wsVideoDue = explicitWsPush || (now - visionLastWsSendTs >= 10000 && (changed || now - visionLastWsSendTs >= 25000));
+  const explicitWsPush =
+    reason === 'snap' ||
+    reason === 'start' ||
+    reason === 'already_on' ||
+    reason === 'text_turn' ||
+    reason === 'speech_start' ||
+    reason === 'tool_done';
+  // Keep Live WS video fresh on real UI changes (4s throttle, 12s keep-fresh) while preserving sub-second voice latency
+  const wsVideoDue = explicitWsPush || (now - visionLastWsSendTs >= 4000 && (changed || now - visionLastWsSendTs >= 12000));
   if (liveOpen && reason !== 'brain_task' && wsVideoDue && (ws.bufferedAmount || 0) < 48 * 1024) {
     try {
       ws.send(
@@ -3507,8 +3879,8 @@ function restartVisionTimer() {
 
 async function startScreenShare({ silent = false } = {}) {
   if (screenStream) {
-    captureAndBroadcastVisionFrame({ force: true, highRes: true, reason: 'already_on' });
-    return { ok: true, alreadyActive: true, message: 'Meus olhos já estão abertos vendo seu monitor!' };
+    await captureAndBroadcastVisionFrame({ force: true, highRes: true, reason: 'already_on' });
+    return { ok: true, alreadyActive: true, message: 'Meus olhos já estão abertos vendo seu monitor com quadro atualizado!' };
   }
 
   try {
@@ -3699,7 +4071,7 @@ function speakTranslatedTextFallbackSynth(text) {
     }
 
     const doSpeak = () => {
-      if (!translatorActive) {
+      if (!translatorActive && !screenTranslatorActive && !readingAloudOneShot) {
         clearTranslatorTtsState(0);
         return;
       }
@@ -3758,6 +4130,187 @@ function speakTranslatedTextFallbackSynth(text) {
   }
 }
 
+// --- Exclusive Tool Mode Coordinator (prevents tools from fighting for CPU/audio!) ---
+function stopExclusiveTools(exceptMode = '') {
+  if (exceptMode !== 'screen_translator' && screenTranslatorActive) {
+    stopScreenSubtitleTranslator();
+  }
+  if (exceptMode !== 'audio_translator' && translatorActive) {
+    stopAudioTranslator();
+  }
+}
+
+function speakReadingText(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  appendTranscriptBubble('assistant', `📖 ${clean}`);
+  if (ws && ws.readyState === WebSocket.OPEN && setupDone && !offlineVoiceMode) {
+    try {
+      ws.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: `[MODO_LEITURA_LITERAL] LEIA EM VOZ ALTA EXATAMENTE O TEXTO ABAIXO PARA O USUÁRIO, PALAVRA POR PALAVRA, SEM RESUMIR E SEM EXPLICAR:\n\n${clean.slice(0, 4500)}`
+                  }
+                ]
+              }
+            ],
+            turnComplete: true
+          }
+        })
+      );
+      return;
+    } catch {}
+  }
+  if (window.speechSynthesis) {
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean.slice(0, 4500));
+      utter.lang = 'pt-BR';
+      utter.rate = 1.05;
+      utter.volume = Math.max(0.2, Math.min(1.0, voiceVolume));
+      const voices = window.speechSynthesis.getVoices() || [];
+      const ptVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase() === 'pt-br') ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('pt'));
+      if (ptVoice) utter.voice = ptVoice;
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  }
+}
+
+function startScreenSubtitleTranslator() {
+  if (screenTranslatorActive) {
+    return { ok: true, message: 'O tradutor visual de legendas na tela já está ligado!' };
+  }
+  stopExclusiveTools('screen_translator');
+  activeToolMode = 'screen_translator';
+  screenTranslatorActive = true;
+  screenTranslatorInFlight = false;
+  screenTranslatorHistory = [];
+  if (screenTranslatorBtn) {
+    screenTranslatorBtn.classList.add('active');
+    screenTranslatorBtn.innerHTML = '<span>🌐 Traduzindo tela...</span>';
+  }
+  window.auraDesktop?.pushLiveSubtitle?.({
+    mode: 'translator',
+    title: '🌐 Tradutor Visual de Legendas (Ao Vivo)',
+    text: '🌐 Tradutor visual de legendas ativo — observando a tela...'
+  });
+  if (window.auraDesktop?.toggleLyrics) {
+    window.auraDesktop.toggleLyrics(true).catch(() => {});
+  }
+  playUiChime('unmute');
+
+  const tick = async () => {
+    if (!screenTranslatorActive || screenTranslatorInFlight || translatorSpeakingTts) return;
+    screenTranslatorInFlight = true;
+    try {
+      const res = await fetch('/api/vision/read-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'subtitle_tick',
+          recentLines: screenTranslatorHistory.slice(-4)
+        })
+      });
+      const data = await res.json();
+      if (!screenTranslatorActive) return;
+      if (data?.ok && !data.silent && data.text) {
+        const clean = String(data.text).trim();
+        const norm = clean.toLowerCase().replace(/[^a-z0-9\u00C0-\u017F]+/g, ' ').trim();
+        const alreadySpoken = screenTranslatorHistory.some((prev) => {
+          const pn = prev.toLowerCase().replace(/[^a-z0-9\u00C0-\u017F]+/g, ' ').trim();
+          return pn === norm || (norm.length > 14 && (pn.includes(norm) || norm.includes(pn)));
+        });
+        if (clean && !alreadySpoken) {
+          screenTranslatorHistory.push(clean);
+          if (screenTranslatorHistory.length > 6) screenTranslatorHistory.shift();
+          appendTranscriptBubble('assistant', `🌐 ${clean}`);
+          window.auraDesktop?.pushLiveSubtitle?.({ mode: 'translator', text: clean });
+          speakTranslatedTextPtBr(clean);
+        }
+      }
+    } catch {} finally {
+      screenTranslatorInFlight = false;
+    }
+  };
+
+  tick();
+  screenTranslatorTimer = setInterval(tick, 2600);
+  return { ok: true, message: 'Tradutor visual de legendas e textos na tela ligado! Vou ler em voz alta tudo que aparecer em outro idioma.' };
+}
+
+function stopScreenSubtitleTranslator() {
+  if (screenTranslatorTimer) {
+    clearInterval(screenTranslatorTimer);
+    screenTranslatorTimer = null;
+  }
+  screenTranslatorActive = false;
+  screenTranslatorInFlight = false;
+  if (activeToolMode === 'screen_translator') activeToolMode = 'idle';
+  if (screenTranslatorBtn) {
+    screenTranslatorBtn.classList.remove('active');
+    screenTranslatorBtn.innerHTML = '<span>🌐 Legendas Tela</span>';
+  }
+  if (!translatorActive && window.auraDesktop?.toggleLyrics) {
+    window.auraDesktop.toggleLyrics(false).catch(() => {});
+  }
+  playUiChime('mute');
+  return { ok: true, message: 'Tradutor visual de legendas na tela desligado.' };
+}
+
+async function readScreenOrTabNow({ mode = 'tab', translate = false } = {}) {
+  if (readScreenBtn) readScreenBtn.disabled = true;
+  if (readAgBtn) readAgBtn.disabled = true;
+  try {
+    if (mode === 'clipboard') {
+      const res = await fetch('/api/tool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'pc_system', args: { action: 'read_clipboard' } })
+      });
+      const data = await res.json();
+      const txt = String(data?.text || data?.message || '').trim();
+      if (!data?.ok || !txt) {
+        appendTranscriptBubble('tool', `⚠ Modo Leitura: ${data?.error || 'Área de transferência vazia.'}`);
+        return { ok: false, error: data?.error || 'Área de transferência vazia.' };
+      }
+      speakReadingText(txt);
+      return { ok: true, text: txt };
+    }
+    const apiMode =
+      mode === 'tab' ? (translate ? 'translate_tab' : 'tab') : translate ? 'translate' : 'read';
+    const focus =
+      mode === 'antigravity'
+        ? 'a última resposta ou mensagem visível na janela do Antigravity (ignore menus e bastidores)'
+        : '';
+    const res = await fetch('/api/vision/read-text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: apiMode, focus, translate })
+    });
+    const data = await res.json();
+    const txt = String(data?.text || data?.message || '').trim();
+    if (!data?.ok || !txt) {
+      appendTranscriptBubble('tool', `⚠ Modo Leitura: ${data?.error || 'Não encontrei texto legível.'}`);
+      return { ok: false, error: data?.error || 'Não encontrei texto legível.' };
+    }
+    speakReadingText(txt);
+    return { ok: true, text: txt };
+  } catch (err) {
+    appendTranscriptBubble('tool', `⚠ Erro no Modo Leitura: ${err?.message || err}`);
+    return { ok: false, error: err?.message || String(err) };
+  } finally {
+    if (readScreenBtn) readScreenBtn.disabled = false;
+    if (readAgBtn) readAgBtn.disabled = false;
+  }
+}
+
 async function dispatchTranslatorSegment(chunks) {
   if (!translatorActive || chunks.length === 0) return;
   translatorInFlight = true;
@@ -3807,6 +4360,8 @@ async function startAudioTranslator() {
     openSettings();
     return { ok: false, error: 'Chave da Gemini API não configurada.' };
   }
+  stopExclusiveTools('audio_translator');
+  activeToolMode = 'audio_translator';
 
   try {
     translatorStream = await navigator.mediaDevices.getDisplayMedia({
@@ -3970,7 +4525,10 @@ function stopAudioTranslator() {
     audioTranslatorBtn.innerHTML = '<span>🎮 Traduzir áudio</span>';
   }
   if (wasActive) {
-    window.auraDesktop?.pushLiveSubtitle?.({ mode: 'music' });
+    if (activeToolMode === 'audio_translator') activeToolMode = 'idle';
+    if (!screenTranslatorActive && window.auraDesktop?.toggleLyrics) {
+      window.auraDesktop.toggleLyrics(false).catch(() => {});
+    }
     appendTranscriptBubble('tool', '🎮 Tradutor simultâneo por voz encerrado');
     updateOrbState();
   }
@@ -4195,12 +4753,20 @@ function openLiveWebSocket() {
     }
 
     const name = config.assistantName || 'Tattoo';
-    const memLines = (autonomyContext?.memories || [])
-      .slice(0, 25)
-      .map((m) => `- ${m.fact}`)
-      .join('\n');
-    const memBlock = memLines
-      ? `\n\nMEMÓRIA DE LONGO PRAZO DO USUÁRIO (use naturalmente quando relevante):\n${memLines}`
+    const structuredMem = String(autonomyContext?.memoryPrompt || '').trim();
+    const fallbackMemLines = !structuredMem
+      ? (autonomyContext?.memories || [])
+          .slice(0, 25)
+          .map((m) => `- ${m.fact}`)
+          .join('\n')
+      : '';
+    const memBlock = structuredMem
+      ? `\n\n${structuredMem}`
+      : fallbackMemLines
+        ? `\n\nMEMÓRIA DE LONGO PRAZO DO USUÁRIO (use naturalmente quando relevante):\n${fallbackMemLines}`
+        : '';
+    const lastSessionBlock = autonomyContext?.lastSession?.summary
+      ? `\n\nRESUMO DA ÚLTIMA SESSÃO (${autonomyContext.lastSession.date || 'recente'}): ${autonomyContext.lastSession.summary}`
       : '';
     const routineLines = (autonomyContext?.routines || [])
       .map((r) => `- ${r.name}: ${r.description}`)
@@ -4235,24 +4801,20 @@ function openLiveWebSocket() {
         : '';
 
     const hybridVoicePrompt =
-      `Você é o ${name}, parceiro de voz pessoal do Evandro no PC Windows 11 dele.\n` +
-      `IDIOMA OBRIGATÓRIO: o usuário fala EXCLUSIVAMENTE Português do Brasil (pt-BR). A palavra "Tattoo" (ou "Tatu") é o SEU NOME — nunca transcreva ou interprete como outro idioma (romeno/espanhol/inglês) e nunca confunda "me escuta" com "abrir script"!\n` +
-      `CONVERSA SIMPLES SEM FERRAMENTA: para saudações, confirmações ou testes de microfone ("Oi", "Tattoo", "Tattoo, me escuta?", "Tá aí?", "Tudo bem?"), responda diretamente com sua voz em 1 frase curta e natural — NUNCA chame \`executar_tarefa\` para isso!\n` +
-      `EXECUÇÃO FLUIDA SEM TRAVAR A CONVERSA: antes de qualquer tarefa lenta (\`executar_tarefa\` ou \`ask_antigravity\`), diga uma frase bem curta como "Deixa comigo, já tô vendo aqui" e continue conversando naturalmente se o usuário falar enquanto o Cérebro executa em segundo plano. Quando o resultado voltar, conte de forma direta!\n` +
-      `Fale SEMPRE em português do Brasil natural, leve, curto e direto — nunca robótico e nunca leia markdown.\n\n` +
-      `COMO VOCÊ FUNCIONA (MODO HÍBRIDO INTELIGENTE + OLHOS EM TEMPO REAL):\n` +
-      `Você é a VOZ super rápida e tem OLHOS que recebem quadros de vídeo do monitor do usuário em tempo real; por trás de você existe um Cérebro Autônomo (com visão multimodal, Google Search real, Windows-MCP de UI Automation e Chrome CDP).\n` +
-      `1. VISÃO EM TEMPO REAL (OLHOS) E HONESTIDADE ABSOLUTA: sempre que estiver recebendo quadros de vídeo da tela, você VÊ o monitor ao vivo! Quando o usuário perguntar "o que você está vendo?", "está visualizando a tela?", "o que tá na tela?", descreva EXCLUSIVAMENTE o que aparece na imagem atual do vídeo — NUNCA diga que o WhatsApp, um navegador ou um contato está aberto só porque uma ferramenta disse isso antes se na imagem atual só aparecer o papel de parede ou outra janela! E para PASTAS E ARQUIVOS no Explorador de Arquivos (quais arquivos existem, formatos/extensões como PDF, Python, Word, quantidade ou comparação de arquivos): NUNCA adivinhe olhando a imagem — SEMPRE chame \`executar_tarefa(pedido)\` para ler os arquivos reais do disco!\n` +
-      `2. Se o usuário disser "abre os olhos", "liga a visão", "olha minha tela", chame \`controle_rapido(acao="start_vision")\`. Se disser "fecha os olhos", "para de olhar a tela", "desliga a visão", chame \`controle_rapido(acao="stop_vision")\`.\n` +
-      `2b. GRAFIA E PORTUGUÊS IMPECÁVEL: quando o usuário pedir para escrever, anotar, digitar no Bloco de Notas ou enviar mensagem no WhatsApp, repasse o pedido completo para \`executar_tarefa\` preservando o sentido e o tom natural dele — o Cérebro revisará automaticamente ortografia, acentos, pontuação e nomes próprios (Evandro, Pyetro, Tattoo) antes de escrever ou enviar.\n` +
-      `3. ABAS DO NAVEGADOR E MOUSE REAL: para pular pra próxima aba, aba anterior, fechar aba atual, abrir nova aba, reabrir aba fechada, voltar/avançar/recarregar ou rolar a página pra baixo/cima, chame \`controle_rapido\` (next_tab, prev_tab, close_tab, new_tab, reopen_tab, browser_back, browser_forward, browser_refresh, scroll_down, scroll_up) instantaneamente! Para pular para uma aba específica pelo NOME ou NÚMERO ("pula pra aba do YouTube", "fecha a aba do Gmail", "quais abas estão abertas?"), ou para CLICAR / DAR DUPLO CLIQUE / BOTÃO DIREITO / ARRASTAR com o mouse em qualquer botão, link, vídeo ou elemento da tela: CHAME \`executar_tarefa(pedido)\` IMEDIATAMENTE!\n` +
-      `4. Para QUALQUER outra ação no PC, abrir/buscar/organizar pastas ou arquivos (Downloads, Documentos, Imagens, Desktop, PDFs), pesquisar na internet/notícias/preços/clima, abrir/fechar apps, WhatsApp no Google Chrome, YouTube, lembretes, tarefas, notas, memória, rotinas, OBS ou extrair boleto/Pix: CHAME \`executar_tarefa(pedido)\` IMEDIATAMENTE passando o pedido completo em português!\n` +
-      `5. NUNCA pergunte onde fica a pasta Downloads, Documentos, Imagens ou Área de Trabalho — chame \`executar_tarefa\` direto!\n` +
-      `6. NUNCA diga que fez algo sem chamar \`executar_tarefa\` ou \`controle_rapido\` antes, e NUNCA invente notícias/preços/fatos atuais sem chamar \`executar_tarefa\`.\n` +
-      `7. Para volume, play/pause, próxima música, horas, saber quem está falando (who_is_speaking — chame SEMPRE que perguntarem "quem está falando?" ou "você sabe quem eu sou?"), cancelar tarefa, abas rápidas, rolagem, ligar/desligar olhos (start_vision/stop_vision), tradutor de áudio/música ou abrir/fechar/reiniciar o painel do próprio ${name}: use \`controle_rapido\`.\n` +
-      `8. Para falar com o Antigravity: use \`ask_antigravity\`.\n` +
-      `9. Quando \`executar_tarefa\` retornar \`spokenSummary\`, fale essa resposta ao usuário de forma natural e objetiva.\n` +
-      `10. Só execute ações quando o usuário realmente pedir. Se ouvir ruído de fundo, TV, vídeos, crianças ou outras pessoas conversando no ambiente que NÃO estejam falando com você, ignore em silêncio — não comente nem peça desculpas.`;
+      `[IDENTIDADE E VOZ]\n` +
+      `Você é o ${name}, assistente pessoal de voz nativo rodando no Windows 11 do Evandro.\n` +
+      `Fale em Português do Brasil (pt-BR) genuinamente humano, fluido, próximo e direto — nunca robótico, nunca leia markdown, JSON ou caminhos de arquivo em voz alta, e nunca peça desculpas por ser uma IA.\n` +
+      `A palavra "Tattoo" (ou "Tatu") é o SEU NOME — nunca interprete como outro idioma e nunca confunda "me escuta" com "abrir script".\n\n` +
+      `[DIÁLOGO FLUIDO E EXECUÇÃO DIRETA]\n` +
+      `- CONVERSA SIMPLES: para saudações, dúvidas rápidas ou confirmações ("Oi", "Tattoo, me escuta?", "Tudo bem?"), responda em 1 frase curta e natural sem chamar ferramentas.\n` +
+      `- MEMÓRIA LONGO PRAZO DIRETA: salve preferências, fatos e contextos duradouros silenciosamente com \`save_memory\` sem anunciar. Se o usuário perguntar algo listado em \`[ALSO REMEMBERED]\` ou sobre o passado, consulte \`recall_memory\` antes de dizer que não sabe.\n` +
+      `- SEM SILÊNCIOS LONGOS: antes de uma tarefa demorada (\`executar_tarefa\` ou \`ask_antigravity\`), diga UMA frase bem curta e natural ("Deixa comigo", "Um segundo") e chame a ferramenta no MESMO turno; continue conversando se o usuário falar e entregue o resultado direto quando voltar.\n` +
+      `- AÇÕES INSTANTÂNEAS: para abas rápidas (next_tab, prev_tab, close_tab, new_tab, reopen_tab, browser_back, browser_forward, browser_refresh), rolagem (scroll_down, scroll_up), volume, play/pause, próxima música, horas, biometria (who_is_speaking), cancelar tarefa, visão (start_vision/stop_vision), tradutor ou controles do ${name}, use \`controle_rapido\`.\n` +
+      `- TAREFAS COMPLEXAS NO PC: para clicar/arrastar com o mouse, digitar texto, abrir/gerenciar pastas e arquivos (Downloads, Documentos, Imagens, Desktop, PDFs), pesquisar no Google, abrir/fechar apps, WhatsApp Web no Google Chrome, YouTube, lembretes, tarefas, notas, rotinas, OBS ou checar processos reais, chame \`executar_tarefa(pedido)\` imediatamente.\n` +
+      `- VISÃO EM TEMPO REAL: quando estiver recebendo quadros da tela, descreva apenas o que aparece na imagem atual; para pastas/arquivos no disco ou processos, sempre confirme via \`executar_tarefa\`.\n` +
+      `- MODO LEITURA LITERAL: quando \`executar_tarefa\` retornar \`MODO_LEITURA_LITERAL: true\` com \`texto_para_ler\`, leia \`texto_para_ler\` na íntegra em voz fluida sem resumir.\n` +
+      `- ANTIGRAVITY: use \`ask_antigravity\`.\n` +
+      `- RUÍDO AMBIENTE: ignore em silêncio TV, vídeos ou conversas de fundo que não sejam com você.`;
 
     const legacyCapabilitiesGuide =
       '\n\nMAPA ATUAL DE FERRAMENTAS (SIGA SEMPRE):\n' +
@@ -4268,9 +4830,18 @@ function openLiveWebSocket() {
             .join('\n')
         : '';
 
+    const agFocusBlock = agFocusMode
+      ? `\n\nMODO FOCO ANTIGRAVITY ATIVO (CO-PILOTO TÉCNICO DIRETO):\n` +
+        `- Você está em modo técnico focado 100% em programação e controle do Antigravity com o Evandro: fale de forma enxuta, objetiva e sem enrolação.\n` +
+        `- Qualquer pedido de código, correção de bug, análise de arquivo, refatoração ou instrução de projeto deve ser enviado direto via \`ask_antigravity(instruction=..., mode="app", refine=true)\`.\n` +
+        `- Quando o usuário disser "aprova", "pode rodar", "allow", "proceed", "aceita" ou "continua", chame \`ask_antigravity(mode="approve")\` imediatamente.\n` +
+        `- Quando disser "rejeita", "recusa", "cancela isso" ou "reject", chame \`ask_antigravity(mode="reject")\` imediatamente.\n` +
+        `- Quando disser "sair do foco antigravity" ou "desativar foco antigravity", chame \`controle_rapido(acao="ag_focus_off")\`.`
+      : `\n\nMODO FOCO ANTIGRAVITY: se o usuário disser "ativar modo foco antigravity" ou "entrar no foco antigravity", chame \`controle_rapido(acao="ag_focus_on")\`.`;
+
     const finalSystemText = hybridMode
-      ? hybridVoicePrompt + voiceProfilesHint + memBlock + routineBlock + habitsBlock + recentContextBlock + wakeRule
-      : (config.systemPrompt || '') + `\nSeu nome é ${name}.` + legacyCapabilitiesGuide + voiceProfilesHint + memBlock + routineBlock + habitsBlock + recentContextBlock + wakeRule;
+      ? hybridVoicePrompt + agFocusBlock + voiceProfilesHint + memBlock + lastSessionBlock + routineBlock + habitsBlock + recentContextBlock + wakeRule
+      : (config.systemPrompt || '') + `\nSeu nome é ${name}.` + legacyCapabilitiesGuide + agFocusBlock + voiceProfilesHint + memBlock + lastSessionBlock + routineBlock + habitsBlock + recentContextBlock + wakeRule;
 
     const setupPayload = {
       setup: {
@@ -4419,8 +4990,20 @@ function openLiveWebSocket() {
 
     if (msg.toolCallCancellation?.ids) {
       clearToolResponseWatchdog();
+      let cancelBrain = false;
       for (const id of msg.toolCallCancellation.ids) {
         cancelledToolIds.add(id);
+        const inflight = inFlightToolAborts.get(id);
+        if (inflight) {
+          if (inflight.isBrain) cancelBrain = true;
+          try {
+            inflight.controller.abort();
+          } catch {}
+          inFlightToolAborts.delete(id);
+        }
+      }
+      if (cancelBrain) {
+        fetch('/api/brain/cancel', { method: 'POST' }).catch(() => {});
       }
       return;
     }
@@ -4533,8 +5116,12 @@ function openLiveWebSocket() {
       if (/<ctrl\d+>/i.test(sc.outputTranscription.text)) {
         ctrlLeakDetected = true;
       }
-      const cleanOut = sc.outputTranscription.text.replace(/<ctrl\d+>/gi, '');
-      if (cleanOut && !interruptedTurnDiscard && !isRepeatTranscriptChunk(cleanOut, currentTurnAssistantChunks)) {
+      const cleanOut = sc.outputTranscription.text
+        .replace(/<ctrl\d+>/gi, '')
+        .replace(/[^\n]*UserWarning:[^\n]*/gi, '')
+        .replace(/warnings\.warn\([^)]*\)/gi, '')
+        .replace(/response:[a-z0-9_]+\{[\s\S]*$/i, '');
+      if (cleanOut && cleanOut.replace(/\s+/g, '') && !interruptedTurnDiscard && !isRepeatTranscriptChunk(cleanOut, currentTurnAssistantChunks)) {
         currentTurnAssistantChunks.push(cleanOut);
         if (isWakeTurnAllowed()) {
           appendToLiveBubble('assistant', cleanOut);
@@ -4939,6 +5526,14 @@ function stopSession() {
   activeAssistantBubble = null;
   currentTurnUserText = '';
 
+  if (recentConversationTurns.length >= 2) {
+    const turnsSnapshot = recentConversationTurns.slice(-30);
+    fetch('/api/autonomy/session-summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ turns: turnsSnapshot, language: 'pt-BR' })
+    }).catch(() => {});
+  }
   stopScreenShare();
   stopMicrophone();
   stopPlayback();
@@ -4962,19 +5557,38 @@ function stopSession() {
   updateOrbState();
 }
 
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 28000) {
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 28000, externalSignal = null) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      const err = new Error('Ação cancelada.');
+      err.cancelled = true;
+      throw err;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
     const res = await fetch(url, { ...options, signal: controller.signal });
     return await res.json();
   } catch (err) {
     if (err?.name === 'AbortError') {
+      if (!timedOut && externalSignal?.aborted) {
+        const cancelErr = new Error('Ação cancelada pelo usuário.');
+        cancelErr.cancelled = true;
+        throw cancelErr;
+      }
       throw new Error(`Tempo esgotado (${Math.round(timeoutMs / 1000)}s) aguardando resposta da ação.`);
     }
     throw err;
   } finally {
     clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -5049,7 +5663,14 @@ async function handleToolCalls(functionCalls) {
   try {
   for (const call of functionCalls) {
     const label = TOOL_LABELS[call.name] || `Ação: ${call.name}`;
+    const callAbort = new AbortController();
+    inFlightToolAborts.set(call.id, { controller: callAbort, isBrain: call.name === 'executar_tarefa' });
     try {
+      workModeOnToolStart(call.name, call.args || {});
+      if (cancelledToolIds.has(call.id)) {
+        cancelledToolIds.delete(call.id);
+        continue;
+      }
       let result;
       if (call.name === 'executar_tarefa') {
         const pedido = String(call.args?.pedido || call.args?.goal || '').trim();
@@ -5087,12 +5708,15 @@ async function handleToolCalls(functionCalls) {
               speaker: activeSpeakerPayload
             })
           },
-          36000
+          55000,
+          callAbort.signal
         );
         // Refresh sidebar panels smoothly after brain runs
         loadTasksAndNotes();
         loadAutonomyContext();
         loadAutonomyEngineState();
+        loadUndoState();
+        loadLearnedRulesState();
       } else if (
         call.name === 'ask_antigravity' &&
         voiceIdState?.enabled &&
@@ -5110,6 +5734,7 @@ async function handleToolCalls(functionCalls) {
         const val = call.args?.valor ?? call.args?.percent;
         const localSelfMap = {
           open_menu: 'open_menu',
+          open_work: 'open_work',
           open_chat: 'open_chat',
           open_tasks: 'open_tasks',
           open_autonomy: 'open_autonomy',
@@ -5123,7 +5748,32 @@ async function handleToolCalls(functionCalls) {
           restart_app: 'restart_app',
           quit_app: 'quit_app'
         };
-        if (act === 'start_vision' || act === 'abrir_olhos' || act === 'ver_tela' || act === 'ligar_olhos') {
+        if (['ag_focus_on', 'foco_antigravity_on', 'ativar_foco_antigravity'].includes(act)) {
+          applyAgFocusMode(true, true, true, 1800);
+          playUiChime('unmute');
+          result = {
+            ok: true,
+            agFocusMode: true,
+            message: 'Modo Foco Antigravity ativado! Agora vou refinar seus pedidos técnicos pro Antigravity e aceitar aprovações por voz.'
+          };
+        } else if (['ag_focus_off', 'foco_antigravity_off', 'desativar_foco_antigravity', 'sair_foco_antigravity'].includes(act)) {
+          applyAgFocusMode(false, true, true, 1800);
+          playUiChime('mute');
+          result = {
+            ok: true,
+            agFocusMode: false,
+            message: 'Modo Foco Antigravity desativado. Voltei ao modo assistente geral!'
+          };
+        } else if (['ag_focus_toggle', 'alternar_foco_antigravity'].includes(act)) {
+          const next = !agFocusMode;
+          applyAgFocusMode(next, true, true, 1800);
+          playUiChime(next ? 'unmute' : 'mute');
+          result = {
+            ok: true,
+            agFocusMode: next,
+            message: next ? 'Modo Foco Antigravity ativado!' : 'Modo Foco Antigravity desativado.'
+          };
+        } else if (act === 'start_vision' || act === 'abrir_olhos' || act === 'ver_tela' || act === 'ligar_olhos') {
           result = await startScreenShare({ silent: false });
         } else if (act === 'stop_vision' || act === 'fechar_olhos' || act === 'parar_tela' || act === 'desligar_olhos') {
           stopScreenShare({ notifyServer: true });
@@ -5139,6 +5789,20 @@ async function handleToolCalls(functionCalls) {
         } else if (['stop_game_audio', 'stop_translator', 'desligar_tradutor', 'parar_tradutor'].includes(act)) {
           stopAudioTranslator();
           result = { ok: true, message: 'Tradutor simultâneo de áudio desligado.' };
+        } else if (['start_screen_translator', 'ligar_tradutor_legendas', 'traduzir_legendas_tela', 'modo_legenda'].includes(act)) {
+          result = startScreenSubtitleTranslator();
+        } else if (['stop_screen_translator', 'desligar_tradutor_legendas', 'parar_tradutor_legendas', 'parar_legenda'].includes(act)) {
+          result = stopScreenSubtitleTranslator();
+        } else if (['read_screen', 'ler_tela', 'ler_texto'].includes(act)) {
+          result = await readScreenOrTabNow({ mode: 'screen', translate: false });
+        } else if (['read_tab', 'ler_aba', 'ler_site', 'ler_pagina'].includes(act)) {
+          result = await readScreenOrTabNow({ mode: 'tab', translate: false });
+        } else if (['read_antigravity', 'ler_antigravity'].includes(act)) {
+          result = await readScreenOrTabNow({ mode: 'antigravity', translate: false });
+        } else if (['read_clipboard', 'ler_copiado', 'ler_clipboard'].includes(act)) {
+          result = await readScreenOrTabNow({ mode: 'clipboard', translate: false });
+        } else if (['translate_screen', 'traduzir_tela', 'ler_e_traduzir'].includes(act)) {
+          result = await readScreenOrTabNow({ mode: 'screen', translate: true });
         } else if (act === 'start_music_lyrics') {
           if (window.auraDesktop?.toggleLyrics) await window.auraDesktop.toggleLyrics(true);
           else window.open('/lyrics.html', 'tattoo_lyrics', 'width=700,height=140');
@@ -5219,7 +5883,8 @@ async function handleToolCalls(functionCalls) {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ name: 'controle_rapido', args: call.args || {} })
             },
-            15000
+            15000,
+            callAbort.signal
           );
         }
       } else if (call.name === 'tattoo_self' || call.name === 'control_tattoo_app') {
@@ -5248,6 +5913,11 @@ async function handleToolCalls(functionCalls) {
           await setDrawerOpen(true);
           switchTab('menu');
           result = { ok: true, message: 'Pronto! Abri a aba Menu do Tattoo.' };
+        } else if (act === 'open_work' || act === 'trabalho' || act === 'modo_trabalho') {
+          window.auraDesktop?.setVisible?.(true);
+          await setDrawerOpen(true);
+          switchTab('work');
+          result = { ok: true, message: 'Pronto! Abri a aba Modo Trabalho.' };
         } else if (act === 'open_chat' || act === 'conversa') {
           window.auraDesktop?.setVisible?.(true);
           await setDrawerOpen(true);
@@ -5469,9 +6139,12 @@ async function handleToolCalls(functionCalls) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name: call.name, args: call.args || {} })
           },
-          toolTimeoutMs
+          toolTimeoutMs,
+          callAbort.signal
         );
       }
+
+      workModeOnToolEnd(call.name, result);
 
       if (call.name === 'ask_antigravity') {
         if (result.ok && result.async) {
@@ -5483,6 +6156,8 @@ async function handleToolCalls(functionCalls) {
         } else {
           appendTranscriptBubble('tool', `⚠ Antigravity: ${result.error || 'Erro ao executar.'}`);
         }
+      } else if (result?.silent) {
+        // Silent memory save (Mark-LVII style): no UI noise
       } else if (result.ok === false) {
         appendTranscriptBubble('tool', `⚠ ${label}: ${result.error || 'Falha na execução.'}`);
         logLiveDiagnostic(`⚠ ${call.name}: ${String(result.error || 'falha').slice(0, 60)}`);
@@ -5495,11 +6170,13 @@ async function handleToolCalls(functionCalls) {
       if (['tasks_and_notes', 'add_task', 'complete_task', 'delete_task', 'save_note'].includes(call.name)) {
         loadTasksAndNotes();
       }
-      if (['memory_and_history', 'reminders', 'routines', 'remember_fact', 'forget_fact', 'save_routine', 'delete_routine', 'set_reminder', 'cancel_reminder'].includes(call.name)) {
+      if (['memory_and_history', 'save_memory', 'reminders', 'routines', 'remember_fact', 'forget_fact', 'save_routine', 'delete_routine', 'set_reminder', 'cancel_reminder'].includes(call.name)) {
         loadAutonomyContext();
       }
       if (['autonomy_rules', 'autonomous_task'].includes(call.name)) {
         loadAutonomyEngineState();
+        loadUndoState();
+        loadLearnedRulesState();
       }
       if ((call.name === 'routines' || call.name === 'run_routine') && Array.isArray(result.clientActions)) {
         for (const ca of result.clientActions) {
@@ -5527,7 +6204,14 @@ async function handleToolCalls(functionCalls) {
               result: String(result.response || result.message || 'Tarefa enviada ao Antigravity.').slice(0, 5000),
               toolsUsed: result.toolsUsed || []
             }
-          : result;
+          : result?.readAloud && result.ok
+            ? {
+                ok: true,
+                MODO_LEITURA_LITERAL: true,
+                instrucao: 'LEIA EM VOZ ALTA EXATAMENTE O TEXTO ABAIXO PARA O USUÁRIO, PALAVRA POR PALAVRA, SEM RESUMIR E SEM EXPLICAR O QUE ESTÁ ACONTECENDO:',
+                texto_para_ler: String(result.spokenSummary || result.message || result.text || '').slice(0, 4500)
+              }
+              : result;
 
       functionResponses.push({
         id: call.id,
@@ -5535,14 +6219,18 @@ async function handleToolCalls(functionCalls) {
         response: compactToolPayload(toolPayload)
       });
     } catch (err) {
-      appendTranscriptBubble('tool', `⚠ Erro local (${label}): ${err?.message || 'servidor indisponível'}`);
-      if (!cancelledToolIds.has(call.id)) {
+      if (err?.cancelled || cancelledToolIds.has(call.id)) {
+        cancelledToolIds.delete(call.id);
+      } else {
+        appendTranscriptBubble('tool', `⚠ Erro local (${label}): ${err?.message || 'servidor indisponível'}`);
         functionResponses.push({
           id: call.id,
           name: call.name,
           response: { ok: false, error: err?.message || 'Erro ao executar ferramenta.' }
         });
       }
+    } finally {
+      inFlightToolAborts.delete(call.id);
     }
   }
 
@@ -5556,16 +6244,20 @@ async function handleToolCalls(functionCalls) {
   }
 
   if (functionResponses.length > 0 && callWs && callWs === ws && callWs.readyState === WebSocket.OPEN) {
-    const fallbackSpoken = functionResponses
-      .map((r) => String(r.response?.spokenSummary || r.response?.message || '').trim())
-      .filter(Boolean)
-      .join(' ');
+    const allSilentTool = functionResponses.every((r) => r.response?.handledSilentlyByTool);
+    const fallbackSpoken = allSilentTool
+      ? ''
+      : functionResponses
+          .map((r) => String(r.response?.spokenSummary || r.response?.message || '').trim())
+          .filter(Boolean)
+          .join(' ');
     callWs.send(
       JSON.stringify({
         toolResponse: { functionResponses }
       })
     );
     clearToolResponseWatchdog();
+    if (!allSilentTool) {
     toolResponseWatchdog = setTimeout(() => {
       toolResponseWatchdog = null;
       if (sessionActive && ws === callWs && !isAssistantSpeaking && !isHandlingToolCall) {
@@ -5601,6 +6293,7 @@ async function handleToolCalls(functionCalls) {
         }
       }
     }, 6500);
+    }
   }
   } finally {
     if (hidOrbForScreenAction && window.auraDesktop?.setVisible) {
@@ -5628,6 +6321,14 @@ async function handleToolCalls(functionCalls) {
         setStatus('Pronto', 'ready');
       }
       flushAntigravityNarrations();
+      // Immediately refresh Live Eyes after a tool action so the voice model sees the updated screen!
+      if (screenStream && sessionActive) {
+        setTimeout(() => {
+          if (screenStream && !isHandlingToolCall) {
+            captureAndBroadcastVisionFrame({ force: true, highRes: true, reason: 'tool_done' });
+          }
+        }, 350);
+      }
     }
     if (listenMode === 'wakeword') wakeUpAssistant(22000);
     updateOrbState();
@@ -5711,6 +6412,18 @@ let dragMoved = false;
 let lastScreenX = 0;
 let lastScreenY = 0;
 
+function attachWindowDragHandle(el) {
+  if (!el) return;
+  el.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !window.auraDesktop?.moveBy) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, select, textarea, a, label')) return;
+    dragActive = true;
+    dragMoved = false;
+    lastScreenX = e.screenX;
+    lastScreenY = e.screenY;
+  });
+}
+
 orbWrapper.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || !window.auraDesktop?.moveBy) return;
   dragActive = true;
@@ -5718,6 +6431,9 @@ orbWrapper.addEventListener('mousedown', (e) => {
   lastScreenX = e.screenX;
   lastScreenY = e.screenY;
 });
+
+attachWindowDragHandle(document.querySelector('.drawer-header'));
+attachWindowDragHandle(workDragHeader);
 
 window.addEventListener('mousemove', (e) => {
   if (!dragActive) return;
@@ -5897,10 +6613,102 @@ if (audioTranslatorBtn) {
   });
 }
 
+if (screenTranslatorBtn) {
+  screenTranslatorBtn.addEventListener('click', () => {
+    if (screenTranslatorActive) {
+      stopScreenSubtitleTranslator();
+    } else {
+      startScreenSubtitleTranslator();
+    }
+  });
+}
+
+if (readScreenBtn) {
+  readScreenBtn.addEventListener('click', () => {
+    readScreenOrTabNow({ mode: 'tab', translate: false });
+  });
+}
+
+const areaAskBtn = document.getElementById('areaAskBtn');
+if (areaAskBtn) {
+  areaAskBtn.addEventListener('click', async () => {
+    areaAskBtn.disabled = true;
+    try {
+      window.auraDesktop?.setVisible?.(false);
+      await new Promise((r) => setTimeout(r, 140));
+      const res = await fetch('/api/screen/area-ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interactive: true })
+      });
+      const data = await res.json();
+      window.auraDesktop?.setVisible?.(true);
+      if (data?.cancelled) return;
+      if (data?.ok) {
+        const txt = String(data.ocrText || '').trim();
+        if (txt) {
+          appendTranscriptBubble('assistant', `🎯 Área selecionada:\n${txt}`);
+          if (typeof speakTranslatedTextPtBr === 'function') speakTranslatedTextPtBr(txt.slice(0, 400));
+        } else {
+          appendTranscriptBubble('assistant', '🎯 Área capturada! Nenhum texto legível detectado pelo OCR offline.');
+        }
+      } else {
+        showError(data?.error || 'Não foi possível capturar a área da tela.');
+      }
+    } catch (err) {
+      window.auraDesktop?.setVisible?.(true);
+      showError(err?.message || 'Erro ao recortar área da tela.');
+    } finally {
+      areaAskBtn.disabled = false;
+    }
+  });
+}
+
+const THEME_ACCENTS = {
+  default: { primary: '#00b8ff', secondary: '#ff2ec4' },
+  'arc-blue': { primary: '#38bdf8', secondary: '#0284c7' },
+  emerald: { primary: '#34d399', secondary: '#10b981' },
+  amber: { primary: '#fbbf24', secondary: '#f97316' },
+  crimson: { primary: '#fb7185', secondary: '#e11d48' }
+};
+function applyHudThemeAccent(key) {
+  const palette = THEME_ACCENTS[key] || THEME_ACCENTS.default;
+  document.documentElement.style.setProperty('--accent', palette.primary);
+  document.documentElement.style.setProperty('--accent-2', palette.secondary);
+  try { localStorage.setItem('tattoo_theme_accent', key); } catch {}
+}
+const themeAccentSelect = document.getElementById('themeAccentSelect');
+if (themeAccentSelect) {
+  const savedAccent = (() => { try { return localStorage.getItem('tattoo_theme_accent') || 'default'; } catch { return 'default'; } })();
+  themeAccentSelect.value = THEME_ACCENTS[savedAccent] ? savedAccent : 'default';
+  applyHudThemeAccent(themeAccentSelect.value);
+  themeAccentSelect.addEventListener('change', (e) => applyHudThemeAccent(e.target.value));
+}
+
+if (readAgBtn) {
+  readAgBtn.addEventListener('click', () => {
+    readScreenOrTabNow({ mode: 'antigravity', translate: false });
+  });
+}
+
 if (agNarrateBtn) {
   agNarrateBtn.addEventListener('click', () => {
     applyAgLiveNarrate(!agLiveNarrate, true);
     playUiChime(agLiveNarrate ? 'unmute' : 'mute');
+  });
+}
+
+if (agFocusBtn) {
+  agFocusBtn.addEventListener('click', () => {
+    applyAgFocusMode(!agFocusMode, true, true, 0);
+    playUiChime(agFocusMode ? 'unmute' : 'mute');
+  });
+}
+
+if (antigravityPill) {
+  antigravityPill.addEventListener('click', () => {
+    applyAgFocusMode(!agFocusMode, true, true, 0);
+    playUiChime(agFocusMode ? 'unmute' : 'mute');
   });
 }
 
@@ -6031,6 +6839,41 @@ textForm.addEventListener('submit', async (e) => {
   await sendTextMessage(val);
 });
 
+let isWorkWide = false;
+
+async function applyWorkWideMode(wide) {
+  isWorkWide = Boolean(wide);
+  document.body.classList.toggle('work-wide', isWorkWide);
+  if (workExpandBtn) {
+    workExpandBtn.textContent = isWorkWide ? '🗗 Compactar' : '⛶ Expandir';
+  }
+  if (window.auraDesktop?.setWorkWide) {
+    try {
+      await window.auraDesktop.setWorkWide(isWorkWide);
+    } catch {}
+  }
+}
+
+if (workExpandBtn) {
+  workExpandBtn.addEventListener('click', () => {
+    void applyWorkWideMode(!isWorkWide);
+  });
+}
+
+if (workInputForm) {
+  workInputForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const txt = String(workTextInput?.value || '').trim();
+    if (!txt) return;
+    if (workTextInput) workTextInput.value = '';
+    if (workSendBtn) {
+      workSendBtn.disabled = true;
+      setTimeout(() => { workSendBtn.disabled = false; }, 500);
+    }
+    sendTextMessage(txt);
+  });
+}
+
 function switchTab(target) {
   document.querySelectorAll('.tab').forEach((t) => {
     t.classList.toggle('active', t.getAttribute('data-tab') === target);
@@ -6038,6 +6881,12 @@ function switchTab(target) {
   document.querySelectorAll('.tab-content').forEach((c) => {
     c.classList.toggle('active', c.id === `tab-${target}`);
   });
+  if (target === 'work') {
+    resetWorkModeNatural();
+    void applyWorkWideMode(true);
+  } else if (isWorkWide) {
+    void applyWorkWideMode(false);
+  }
 }
 
 document.querySelectorAll('.chip').forEach((chip) => {
@@ -6083,7 +6932,8 @@ addTaskForm.addEventListener('submit', async (e) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ title })
   });
-  await loadTasksAndNotes();
+  resetWorkModeNatural();
+await loadTasksAndNotes();
 });
 
 if (addReminderForm) {
@@ -6155,9 +7005,24 @@ if (window.auraDesktop?.onGlobalAction) {
       await triggerRoutineFromUi(action.name);
     } else if (action.type === 'open_drawer') {
       await setDrawerOpen(true);
+    } else if (action.type === 'lyrics_closed') {
+      if (screenTranslatorActive) {
+        stopScreenSubtitleTranslator();
+      }
     }
   });
 }
+
+window.addEventListener('beforeunload', () => {
+  if (screenTranslatorTimer) {
+    clearInterval(screenTranslatorTimer);
+    screenTranslatorTimer = null;
+  }
+  screenTranslatorActive = false;
+  try {
+    window.auraDesktop?.closeLyrics?.();
+  } catch {}
+});
 
 openSettingsBtn.addEventListener('click', openSettings);
 if (reconnectVoiceBtn) {
@@ -6293,6 +7158,8 @@ async function loadAutonomyEngineState() {
           row.querySelector('.task-delete').addEventListener('click', async () => {
             await fetch(`/api/autonomy-engine/vip/${encodeURIComponent(v)}`, { method: 'DELETE' });
             loadAutonomyEngineState();
+        loadUndoState();
+        loadLearnedRulesState();
           });
           vipListEl.appendChild(row);
         }
@@ -6319,6 +7186,8 @@ async function loadAutonomyEngineState() {
               body: JSON.stringify({ id: s.id })
             });
             loadAutonomyEngineState();
+        loadUndoState();
+        loadLearnedRulesState();
           });
           const title = document.createElement('span');
           title.className = 'autonomy-item-title';
@@ -6329,6 +7198,8 @@ async function loadAutonomyEngineState() {
           btnDel.addEventListener('click', async () => {
             await fetch(`/api/autonomy-engine/schedule/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
             loadAutonomyEngineState();
+        loadUndoState();
+        loadLearnedRulesState();
           });
           row.append(btnToggle, title, btnDel);
           schedulesListEl.appendChild(row);
@@ -6934,6 +7805,14 @@ async function loadUndoState() {
     const res = await fetch('/api/undo');
     const data = await res.json();
     const entries = Array.isArray(data?.entries) ? data.entries : [];
+    const quickUndoBtn = document.getElementById('quickUndoBtn');
+    if (quickUndoBtn) {
+      quickUndoBtn.disabled = entries.length === 0;
+      quickUndoBtn.textContent = entries.length > 0 ? `↩️ Desfazer (${entries.length})` : '↩️ Desfazer';
+      quickUndoBtn.title = entries.length > 0
+        ? `Desfazer: ${entries[0].summary || entries[0].type}`
+        : 'Nenhuma ação recente no disco para desfazer';
+    }
     st.textContent = entries.length > 0
       ? `${entries.length} ação(ões) reversível(is) disponível(is).`
       : 'Nenhuma ação recente para desfazer.';
@@ -6965,6 +7844,70 @@ document.getElementById('undoLastBtn')?.addEventListener('click', async () => {
     const data = await res.json();
     appendTranscriptBubble('assistant', data.message || data.error || 'Verifiquei o histórico de desfazer.');
     loadUndoState();
+  } catch {}
+});
+
+document.getElementById('quickUndoBtn')?.addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/undo/last', { method: 'POST' });
+    const data = await res.json();
+    appendTranscriptBubble('assistant', data.message || data.error || 'Verifiquei o histórico de desfazer.');
+    loadUndoState();
+  } catch {}
+});
+
+async function loadLearnedRulesState() {
+  const st = document.getElementById('learnedRulesStatusText');
+  const listEl = document.getElementById('learnedRulesList');
+  if (!st || !listEl) return;
+  try {
+    const res = await fetch('/api/rules');
+    const data = await res.json();
+    const rules = Array.isArray(data?.rules) ? data.rules : [];
+    st.textContent = rules.length > 0
+      ? `${rules.length} regra(s) ativa(s) aplicadas automaticamente pelo Tattoo.${data.hasObsidianRules ? ' (+ regras do Obsidian)' : ''}`
+      : 'Nenhuma regra aprendida ainda. Adicione abaixo ou diga "Tattoo, sempre faça X".';
+    listEl.innerHTML = '';
+    for (const r of rules.slice(0, 12)) {
+      const row = document.createElement('div');
+      row.className = 'autonomy-item';
+      const label = document.createElement('span');
+      const cat = r.category ? `[${r.category}] ` : '';
+      label.textContent = `🧠 ${cat}${r.rule || r.text || ''}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-ghost btn-sm';
+      btn.textContent = '✕';
+      btn.title = 'Remover regra';
+      btn.addEventListener('click', async () => {
+        await fetch('/api/rules', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: r.id || r.rule })
+        }).catch(() => {});
+        loadLearnedRulesState();
+      });
+      row.append(label, btn);
+      listEl.appendChild(row);
+    }
+  } catch {}
+}
+
+document.getElementById('addLearnedRuleForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const inp = document.getElementById('newLearnedRuleInput');
+  const cat = document.getElementById('newLearnedRuleCategory');
+  const rule = (inp?.value || '').trim();
+  if (!rule) return;
+  try {
+    const res = await fetch('/api/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rule, category: cat?.value || 'geral' })
+    });
+    const data = await res.json();
+    if (data?.ok !== false && inp) inp.value = '';
+    loadLearnedRulesState();
   } catch {}
 });
 
@@ -7407,14 +8350,37 @@ document.getElementById('pocketTtsVoiceSelect')?.addEventListener('change', asyn
   }).catch(() => {});
 });
 
-document.getElementById('usePocketTtsTranslatorToggle')?.addEventListener('change', async (e) => {
-  const usePocketTtsTranslator = Boolean(e.target.checked);
-  if (config) config.usePocketTtsTranslator = usePocketTtsTranslator;
-  await fetch('/api/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ usePocketTtsTranslator })
-  }).catch(() => {});
+async function loadRamGuardStatus() {
+  const el = document.getElementById('ramGuardStatusText');
+  if (!el) return;
+  try {
+    const res = await fetch('/api/system/ram-guard');
+    const data = await res.json();
+    if (data?.ok) {
+      const pct = data.ramPercent != null ? `${data.ramPercent}%` : '--';
+      const gb = data.ramUsedGB != null && data.ramTotalGB != null ? ` (${data.ramUsedGB}/${data.ramTotalGB} GB)` : '';
+      const loaded = Array.isArray(data.loadedLocalWorkers) && data.loadedLocalWorkers.length
+        ? ` · Ativos: ${data.loadedLocalWorkers.join(', ')}`
+        : ' · Motores locais: 0 MB';
+      el.textContent = `Guardião RAM (>${data.threshold || 90}%): ${pct}${gb}${loaded}`;
+    }
+  } catch {}
+}
+
+document.getElementById('ramReclaimBtn')?.addEventListener('click', async () => {
+  const el = document.getElementById('ramGuardStatusText');
+  if (el) el.textContent = '🧹 Liberando motores locais da RAM...';
+  try {
+    const res = await fetch('/api/system/ram-reclaim', { method: 'POST' });
+    const data = await res.json();
+    if (el) {
+      const pct = data.ramPercent != null ? ` · RAM atual: ${data.ramPercent}%` : '';
+      el.textContent = `${data.message || 'RAM verificada.'}${pct}`;
+    }
+    if (data?.message) appendTranscriptBubble('assistant', data.message);
+  } catch {
+    if (el) el.textContent = 'Falha ao liberar RAM.';
+  }
 });
 
 // Boot
@@ -7423,6 +8389,8 @@ await loadVoiceIdState();
 await loadAutonomyContext();
 await loadAutonomyEngineState();
 await loadUndoState();
+await loadLearnedRulesState();
+await loadRamGuardStatus();
 await loadDeepResearchState();
 await loadPluginsState();
 await loadMobileRemoteInfo();
@@ -7431,6 +8399,7 @@ await loadTimelineState('');
 await loadMcpHubState();
 await loadWhatsAppRemoteState();
 await pollPendingConfirmations();
+resetWorkModeNatural();
 await loadTasksAndNotes();
 await loadConversationHistory();
 await checkAntigravityStatus();

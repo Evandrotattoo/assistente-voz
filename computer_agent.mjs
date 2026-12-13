@@ -1,8 +1,24 @@
+import { explainErrorPtBr, isRiskyAction } from './safety_guard.mjs';
+
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const RISKY_KEYWORDS = /\b(pagar|comprar|finalizar compra|confirmar pedido|transferir|enviar pix|excluir conta|apagar tudo|formatar|desligar)\b/i;
+const LOOP_LIMIT = 3;
+const FAIL_LIMIT = 3;
+
+function buildStepActionKey(step = {}) {
+  const act = String(step.action || '').toLowerCase().trim();
+  if (act === 'click_element') {
+    const bx = Math.round(Number(step.x_percent || 0) / 2) * 2;
+    const by = Math.round(Number(step.y_percent || 0) / 2) * 2;
+    return `click:${bx}:${by}`;
+  }
+  if (act === 'scroll') {
+    return `scroll:${String(step.direction || 'down').toLowerCase()}`;
+  }
+  return `${act}:${String(step.text || step.url || step.app_name || '').trim().toLowerCase().slice(0, 80)}`;
+}
 
 export function createComputerAgent({
   getConfig,
@@ -71,7 +87,12 @@ export function createComputerAgent({
     }
     parts.push({ text: prompt });
 
-    const visionModels = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
+    const visionModels = [
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-flash-latest'
+    ];
     let data = null;
     let lastStatus = 0;
     for (const model of visionModels) {
@@ -113,7 +134,7 @@ export function createComputerAgent({
   async function executeSingleStep(step) {
     const act = String(step.action || '').toLowerCase().trim();
     const reasonText = `${step.reason || ''} ${step.text || ''} ${step.url || ''}`;
-    if (act !== 'done' && act !== 'ask_confirmation' && RISKY_KEYWORDS.test(reasonText)) {
+    if (act !== 'done' && act !== 'ask_confirmation' && isRiskyAction(reasonText)) {
       return {
         pauseForConfirmation: true,
         outcome: `Ação sensível pausada para confirmação: ${step.reason || act}`
@@ -247,6 +268,9 @@ export function createComputerAgent({
     };
 
     const deadline = Date.now() + 90 * 1000;
+    let lastActionKey = '';
+    let sameActionStreak = 0;
+    let failStreak = 0;
     try {
       for (let stepNum = 1; stepNum <= maxSteps; stepNum++) {
         if (state.cancelRequested) {
@@ -314,6 +338,25 @@ export function createComputerAgent({
           return confirmRes;
         }
 
+        const stepKey = buildStepActionKey(plan);
+        if (stepKey === lastActionKey) {
+          sameActionStreak += 1;
+        } else {
+          lastActionKey = stepKey;
+          sameActionStreak = 1;
+        }
+        if (sameActionStreak >= LOOP_LIMIT) {
+          const loopRes = {
+            ok: false,
+            status: 'LOOP_INTERROMPIDO',
+            stepsExecuted: state.history.length,
+            history: state.history,
+            error: `Interrompi a tarefa "${cleanGoal}" porque o mesmo passo (${act}) repetiu ${LOOP_LIMIT} vezes sem mudar a tela.`
+          };
+          state.lastResult = loopRes;
+          return loopRes;
+        }
+
         const execRes = await executeSingleStep(plan);
         state.history.push({
           step: stepNum,
@@ -321,6 +364,20 @@ export function createComputerAgent({
           detail: plan.reason || plan.text || plan.url || plan.app_name || '',
           outcome: execRes.outcome
         });
+
+        const stepFailed = /falha|inválid|não consegui|erro|bloquead/i.test(String(execRes.outcome || ''));
+        failStreak = stepFailed ? failStreak + 1 : 0;
+        if (failStreak >= FAIL_LIMIT) {
+          const stuckRes = {
+            ok: false,
+            status: 'AGENTE_TRAVADO',
+            stepsExecuted: state.history.length,
+            history: state.history,
+            error: `Pausei "${cleanGoal}" após ${FAIL_LIMIT} passos seguidos sem sucesso. Último motivo: ${execRes.outcome}`
+          };
+          state.lastResult = stuckRes;
+          return stuckRes;
+        }
 
         if (execRes.pauseForConfirmation) {
           const confirmRes = {
@@ -353,7 +410,7 @@ export function createComputerAgent({
         ok: false,
         stepsExecuted: state.history.length,
         history: state.history,
-        error: `Erro no agente autônomo: ${err?.message || err}`
+        error: explainErrorPtBr(err, 'agente autônomo')
       };
       state.lastResult = errRes;
       return errRes;

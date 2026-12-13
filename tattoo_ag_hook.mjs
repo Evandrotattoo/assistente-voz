@@ -57,13 +57,41 @@ function describeToolPtBr(toolCall, err) {
   const summary = String(args.toolSummary || args.Description || '').trim();
 
   if (err) {
-    return { kind: 'error', speak: true, urgent: true, text: `Deu um erro ao executar ${summary || name}: ${String(err).slice(0, 100)}` };
+    const errStr = String(err || '');
+    // Suppress noisy benign file-probe / canceled-parallel errors from urgent voice alerts
+    const isBenignProbe =
+      (name === 'read_file' || name === 'view_file') && /file does not exist|ENOENT|not found/i.test(errStr) ||
+      /tool execution was canceled|aborted/i.test(errStr);
+    if (isBenignProbe) {
+      return { kind: 'info', speak: false, urgent: false, text: `Checagem interna (${summary || name}): ${errStr.slice(0, 80)}` };
+    }
+    if (/permission|approval|authorize|autoriz|outside.?workspace|sandbox|access.?denied|user.?declined/i.test(errStr)) {
+      return {
+        kind: 'permission',
+        speak: true,
+        urgent: true,
+        text: `O Antigravity está pedindo autorização ou permissão de acesso (${summary || file || name}): ${errStr.slice(0, 120)}`
+      };
+    }
+    return { kind: 'error', speak: true, urgent: true, text: `Deu um erro ao executar ${summary || name}: ${errStr.slice(0, 100)}` };
   }
+  if (name === 'ask_question' || name === 'core_action_approve' || name === 'core_person_ask') {
+    const q = String(args.question || args.questions?.[0]?.question || args.prompt || '').trim().slice(0, 140);
+    return {
+      kind: 'permission',
+      speak: true,
+      urgent: true,
+      text: q
+        ? `O Antigravity está aguardando sua resposta ou autorização: ${q}`
+        : 'O Antigravity está aguardando sua autorização ou resposta na tela.'
+    };
+  }
+  // Behind-the-scenes tool calls stay silent by voice (logged quietly only for status)
   if (name === 'edit_file' || name === 'replace_file_content' || name === 'multi_replace_file_content') {
-    return { kind: 'edit', speak: true, urgent: false, text: `Editou o arquivo ${file || 'do projeto'}` };
+    return { kind: 'edit', speak: false, urgent: false, text: `Editou o arquivo ${file || 'do projeto'}` };
   }
   if (name === 'write_file' || name === 'write_to_file') {
-    return { kind: 'write', speak: true, urgent: false, text: `Atualizou o arquivo ${file || 'no projeto'}` };
+    return { kind: 'write', speak: false, urgent: false, text: `Atualizou o arquivo ${file || 'no projeto'}` };
   }
   if (name === 'run_command') {
     return { kind: 'cmd', speak: false, urgent: false, text: summary ? `Executou: ${summary}` : 'Executou um comando no terminal' };
@@ -86,7 +114,7 @@ function describeToolPtBr(toolCall, err) {
     return { kind: 'read', speak: false, urgent: false, text: `Analisando ${file || 'arquivos do projeto'}` };
   }
   if (name === 'invoke_subagent') {
-    return { kind: 'agent', speak: true, urgent: false, text: `Acionou um subagente (${args.Role || args.TypeName || 'auxiliar'})` };
+    return { kind: 'agent', speak: false, urgent: false, text: `Acionou um subagente (${args.Role || args.TypeName || 'auxiliar'})` };
   }
   if (name.includes('tattoo_speak')) {
     return { kind: 'tool', speak: false, urgent: false, text: 'Enviou recado direto ao Tattoo via MCP' };
@@ -106,11 +134,11 @@ function describeToolPtBr(toolCall, err) {
   return { kind: 'tool', speak: false, urgent: false, text: `Executou ferramenta ${name || 'interna'}` };
 }
 
-function extractLastAssistantSnippet(transcriptPath) {
+function extractLastAssistantSnippet(transcriptPath, maxChars = 650) {
   try {
     if (!transcriptPath || !fs.existsSync(transcriptPath)) return '';
     const stat = fs.statSync(transcriptPath);
-    const readSize = Math.min(stat.size, 48 * 1024);
+    const readSize = Math.min(stat.size, 64 * 1024);
     const fd = fs.openSync(transcriptPath, 'r');
     const buf = Buffer.alloc(readSize);
     fs.readSync(fd, buf, 0, readSize, Math.max(0, stat.size - readSize));
@@ -133,7 +161,7 @@ function extractLastAssistantSnippet(transcriptPath) {
             .replace(/[#*_`>]/g, '')
             .replace(/\s+/g, ' ')
             .trim();
-          if (clean.length > 10) return clean.slice(0, 260);
+          if (clean.length > 10) return clean.slice(0, maxChars);
         }
       } catch {
         // skip partial/non-json line
@@ -162,24 +190,85 @@ const userInput = String(payload.lastUserInput || '').trim();
 const nowMs = Date.now();
 const INTERMEDIATE_SPEAK_COOLDOWN_MS = 25000;
 
-if (eventName === 'PreInvocation') {
+if (eventName === 'PermissionRequest' || eventName === 'Notification') {
+  const detail = String(
+    payload.message ||
+      payload.reason ||
+      payload.title ||
+      payload.toolCall?.args?.toolSummary ||
+      payload.toolCall?.args?.Path ||
+      payload.toolCall?.name ||
+      ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  const text = detail
+    ? `O Antigravity está pedindo sua autorização agora: ${detail}`
+    : 'O Antigravity está pedindo sua autorização na tela agora!';
+  feed.running = true;
+  feed.conversationId = convId;
+  feed.currentAction = text;
+  feed.updatedAt = nowIso;
+  feed.lastSpokenMs = nowMs;
+  feed.events.push({
+    id: `${nowMs}-perm`,
+    ts: nowIso,
+    type: 'permission',
+    speak: true,
+    conversationId: convId,
+    text
+  });
+  saveFeed(feed);
+  process.stdout.write('{}');
+} else if (eventName === 'PreToolUse') {
+  const toolName = String(payload.toolCall?.name || '').toLowerCase();
+  const tArgs = payload.toolCall?.args || {};
+  const needsHumanAuth =
+    toolName === 'ask_question' ||
+    toolName === 'core_action_approve' ||
+    toolName === 'core_person_ask' ||
+    (toolName === 'run_command' && tArgs.BypassSandbox === true);
+  if (needsHumanAuth) {
+    const label =
+      toolName === 'run_command'
+        ? `executar comando fora do sandbox (${String(tArgs.toolSummary || tArgs.CommandLine || '').slice(0, 90)})`
+        : String(tArgs.question || tArgs.questions?.[0]?.question || 'aguardando sua confirmação ou resposta').slice(0, 120);
+    const text = `O Antigravity precisa da sua autorização agora: ${label}`;
+    feed.running = true;
+    feed.conversationId = convId;
+    feed.currentAction = text;
+    feed.updatedAt = nowIso;
+    feed.lastSpokenMs = nowMs;
+    feed.events.push({
+      id: `${nowMs}-preauth`,
+      ts: nowIso,
+      type: 'permission',
+      speak: true,
+      conversationId: convId,
+      tool: toolName,
+      text
+    });
+    saveFeed(feed);
+  }
+  process.stdout.write('{}');
+} else if (eventName === 'PreInvocation') {
   const isNewTurn = !feed.running || (userInput && userInput !== feed.lastUserInput);
   feed.running = true;
   feed.conversationId = convId;
   if (userInput) feed.lastUserInput = userInput.slice(0, 220);
   feed.updatedAt = nowIso;
   if (isNewTurn) {
+    // Do NOT narrate behind-the-scenes start events by voice — only track status quietly
     const desc = userInput
-      ? `Comecei a trabalhar no pedido: "${userInput.slice(0, 110)}"`
-      : 'Antigravity começou uma nova tarefa.';
-    const shouldSpeakStart = !feed.lastSpokenMs || nowMs - Number(feed.lastSpokenMs) >= 8000;
-    if (shouldSpeakStart) feed.lastSpokenMs = nowMs;
+      ? `Trabalhando em: "${userInput.slice(0, 90)}"`
+      : 'Antigravity em execução.';
     feed.currentAction = desc;
     feed.events.push({
       id: `${nowMs}-start`,
       ts: nowIso,
       type: 'start',
-      speak: shouldSpeakStart,
+      speak: false,
       conversationId: convId,
       text: desc
     });
@@ -214,7 +303,12 @@ if (eventName === 'PreInvocation') {
   feed.conversationId = convId;
   feed.updatedAt = nowIso;
   feed.lastSpokenMs = nowMs;
-  const snippet = extractLastAssistantSnippet(payload.transcriptPath);
+  const fullVisibleResponse = extractLastAssistantSnippet(payload.transcriptPath, 4000);
+  const snippet = fullVisibleResponse.slice(0, 650);
+  if (fullVisibleResponse) {
+    feed.lastFinalResponse = fullVisibleResponse;
+    feed.lastFinalResponseAt = nowIso;
+  }
   const reason = String(payload.terminationReason || '');
   const text = payload.error
     ? `Antigravity parou com um aviso: ${String(payload.error).slice(0, 140)}`

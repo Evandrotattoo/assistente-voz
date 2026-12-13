@@ -22,7 +22,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3456);
 const WA_CONTROL_PORT = Number(process.env.WA_CONTROL_PORT || 3457);
-const APP_URL = `http://127.0.0.1:${PORT}/?desktop=1&v=67`;
+const APP_URL = `http://127.0.0.1:${PORT}/?desktop=1&v=70`;
 const LYRICS_URL = `http://127.0.0.1:${PORT}/lyrics.html?v=32`;
 const DATA_DIR = app.isPackaged ? app.getPath('userData') : __dirname;
 try {
@@ -66,6 +66,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
 let mainWindow = null;
 let lyricsWindow = null;
+let lastLiveSubtitlePayload = null;
 let whatsappController = null;
 let tray = null;
 let lyricsBounds = { x: 0, y: 0, width: 700, height: 128 };
@@ -200,8 +201,17 @@ function createWindow() {
 
   mainWindow.loadURL(APP_URL);
 
+  mainWindow.on('close', () => {
+    isQuitting = true;
+    closeLyricsOverlay(true);
+    whatsappController?.shutdown();
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    closeLyricsOverlay(true);
+    whatsappController?.shutdown();
+    app.quit();
   });
 }
 
@@ -251,6 +261,7 @@ app.whenReady().then(async () => {
     controlPort: WA_CONTROL_PORT
   });
   setTimeout(() => {
+    if (isQuitting) return;
     try {
       whatsappController?.init({ autoWarm: true });
     } catch {}
@@ -306,10 +317,6 @@ function setupSystemTray() {
         click: () => sendGlobalAction({ type: 'toggle_vision' })
       },
       {
-        label: '🎮 Tradutor pro Pyetro (Alt+P)',
-        click: () => sendGlobalAction({ type: 'toggle_translator' })
-      },
-      {
         label: '💼 Ativar Modo Trabalho',
         click: () => sendGlobalAction({ type: 'run_routine', name: 'Modo Trabalho' })
       },
@@ -332,10 +339,8 @@ function setupSystemTray() {
         click: () => {
           isQuitting = true;
           whatsappController?.shutdown();
-          closeLyricsOverlay();
-          if (serverProc && !serverProc.killed) {
-            try { serverProc.kill(); } catch {}
-          }
+          closeLyricsOverlay(true);
+          killBackendTree();
           app.relaunch();
           app.quit();
         }
@@ -343,7 +348,9 @@ function setupSystemTray() {
       {
         label: 'Sair completamente',
         click: () => {
-          closeLyricsOverlay();
+          isQuitting = true;
+          whatsappController?.shutdown();
+          closeLyricsOverlay(true);
           app.quit();
         }
       }
@@ -375,11 +382,6 @@ function registerGlobalHotkeys() {
     });
   } catch {}
   try {
-    globalShortcut.register('Alt+P', () => {
-      sendGlobalAction({ type: 'toggle_translator' });
-    });
-  } catch {}
-  try {
     globalShortcut.register('Alt+M', () => {
       sendGlobalAction({ type: 'cycle_listen_mode' });
     });
@@ -407,10 +409,9 @@ ipcMain.on('aura:set-visible', (_event, visible) => {
 
 ipcMain.on('aura:relaunch', () => {
   isQuitting = true;
-  closeLyricsOverlay();
-  if (serverProc && !serverProc.killed) {
-    try { serverProc.kill(); } catch {}
-  }
+  whatsappController?.shutdown();
+  closeLyricsOverlay(true);
+  killBackendTree();
   app.relaunch();
   app.quit();
 });
@@ -435,6 +436,26 @@ ipcMain.handle('aura:set-expanded', (_event, expanded) => {
     currentBounds = clampToWorkArea(pos.x, pos.y, ORB_SIZE, ORB_SIZE);
   }
 
+  mainWindow.setBounds(currentBounds, false);
+});
+
+ipcMain.handle('aura:set-work-wide', (_event, wide) => {
+  if (!mainWindow || !isExpanded) return;
+  const wa = screen.getDisplayMatching(currentBounds).workArea;
+  if (wide) {
+    const targetW = Math.min(1120, wa.width - 24);
+    const targetH = Math.min(740, wa.height - 24);
+    const targetX = wa.x + Math.round((wa.width - targetW) / 2);
+    const targetY = wa.y + Math.round((wa.height - targetH) / 2);
+    currentBounds = clampToWorkArea(targetX, targetY, targetW, targetH);
+  } else {
+    const pos = savedOrbPos || { x: currentBounds.x, y: currentBounds.y };
+    const targetW = Math.min(EXPANDED_W, wa.width - 24);
+    const targetH = Math.min(EXPANDED_H, wa.height - 24);
+    const targetX = pos.x - (targetW - ORB_SIZE);
+    const targetY = pos.y - Math.round((targetH - ORB_SIZE) / 2);
+    currentBounds = clampToWorkArea(targetX, targetY, targetW, targetH);
+  }
   mainWindow.setBounds(currentBounds, false);
 });
 
@@ -472,6 +493,9 @@ ipcMain.handle('aura:set-start-with-windows', (_event, enabled) => {
 });
 
 function openLyricsOverlay() {
+  if (isQuitting || !mainWindow || mainWindow.isDestroyed()) {
+    return false;
+  }
   if (lyricsWindow && !lyricsWindow.isDestroyed()) {
     lyricsWindow.show();
     return true;
@@ -507,17 +531,35 @@ function openLyricsOverlay() {
   lyricsWindow.setAlwaysOnTop(true, 'screen-saver');
   lyricsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   lyricsWindow.loadURL(LYRICS_URL);
+  lyricsWindow.webContents.once('did-finish-load', () => {
+    if (lastLiveSubtitlePayload && lyricsWindow && !lyricsWindow.isDestroyed()) {
+      lyricsWindow.webContents.send('aura:live-subtitle', lastLiveSubtitlePayload);
+    }
+  });
   lyricsWindow.on('closed', () => {
     lyricsWindow = null;
+    lastLiveSubtitlePayload = null;
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.webContents.send('aura:global-action', { type: 'lyrics_closed' });
+      } catch {}
+    }
   });
   return true;
 }
 
-function closeLyricsOverlay() {
+function closeLyricsOverlay(force = false) {
   if (lyricsWindow && !lyricsWindow.isDestroyed()) {
-    lyricsWindow.close();
+    try {
+      if (force) {
+        lyricsWindow.destroy();
+      } else {
+        lyricsWindow.close();
+      }
+    } catch {}
   }
   lyricsWindow = null;
+  lastLiveSubtitlePayload = null;
   return false;
 }
 
@@ -543,6 +585,11 @@ ipcMain.on('aura:close-lyrics', () => {
 });
 
 ipcMain.on('aura:push-live-subtitle', (_event, payload) => {
+  if (isQuitting || !mainWindow || mainWindow.isDestroyed()) {
+    closeLyricsOverlay(true);
+    return;
+  }
+  lastLiveSubtitlePayload = payload || null;
   if (lyricsWindow && !lyricsWindow.isDestroyed()) {
     lyricsWindow.webContents.send('aura:live-subtitle', payload);
   }
@@ -581,13 +628,33 @@ ipcMain.handle('aura:set-vision-source', (_event, sourceId) => {
 });
 
 ipcMain.on('aura:quit', () => {
+  isQuitting = true;
   whatsappController?.shutdown();
-  closeLyricsOverlay();
+  closeLyricsOverlay(true);
   app.quit();
 });
 
+function killBackendTree() {
+  if (!serverProc || serverProc.killed) return;
+  const pid = serverProc.pid;
+  serverProc = null;
+  if (process.platform === 'win32' && pid) {
+    try {
+      spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      return;
+    } catch {}
+  }
+  try {
+    process.kill(pid);
+  } catch {}
+}
+
 app.on('before-quit', () => {
   isQuitting = true;
+  closeLyricsOverlay(true);
   whatsappController?.shutdown();
   try {
     globalShortcut.unregisterAll();
@@ -598,11 +665,7 @@ app.on('before-quit', () => {
     } catch {}
     tray = null;
   }
-  if (serverProc && !serverProc.killed) {
-    try {
-      serverProc.kill();
-    } catch {}
-  }
+  killBackendTree();
 });
 
 app.on('window-all-closed', () => {

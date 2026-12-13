@@ -69,7 +69,7 @@ export const PROVIDER_PRESETS = {
     label: 'OpenRouter',
     protocol: 'openai_compat',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'google/gemini-2.5-flash',
+    defaultModel: 'google/gemini-3-flash-preview',
     requiresKey: true
   }
 };
@@ -178,12 +178,11 @@ export function createLlmProviderManager({ getConfig }) {
     'gemini-3.1-flash-lite-preview',
     'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
-    'gemini-3.6-flash',
-    'gemini-3.7-flash',
-    'gemini-3.8-flash',
+    'gemini-flash-latest',
     'gemma-4-26b-a4b-it'
   ];
-  const geminiDeadModels = new Map(); // model -> expiresAt (skip 404 for 60m, 429 for 5m)
+  const geminiDeadModels = new Map(); // model -> expiresAt (skip 404 for 60m, 429 for 5m, 503/timeout for 2-3m)
+  let lastWorkingGeminiModel = { model: '', ts: 0 };
 
   function resolveLmsCli() {
     const cands = [
@@ -401,7 +400,15 @@ export function createLlmProviderManager({ getConfig }) {
 
   async function callGemini({ apiKey, preferredModel, systemText, contents, toolDeclarations = [], temperature = 0.2, maxTokens = 900, timeoutMs = 15000, disableThinking = true }) {
     if (!apiKey) return { ok: false, error: 'Chave da Gemini API não configurada.' };
-    const models = Array.from(new Set([preferredModel, ...GEMINI_LADDER].filter(Boolean)));
+    const now = Date.now();
+    const prefDead = (geminiDeadModels.get(preferredModel) || 0) > now;
+    const warmModel =
+      lastWorkingGeminiModel.model && now - lastWorkingGeminiModel.ts < 5 * 60 * 1000
+        ? lastWorkingGeminiModel.model
+        : '';
+    const models = Array.from(
+      new Set([prefDead && warmModel ? warmModel : preferredModel, warmModel, ...GEMINI_LADDER].filter(Boolean))
+    );
     const baseGenConfig = {
       temperature,
       maxOutputTokens: maxTokens,
@@ -417,10 +424,13 @@ export function createLlmProviderManager({ getConfig }) {
     };
 
     let lastErr = 'Falha ao consultar Gemini.';
-    const now = Date.now();
+    const totalDeadline = now + Math.max(timeoutMs + 4000, 18000);
     for (const model of models) {
+      const checkNow = Date.now();
+      if (checkNow >= totalDeadline) break;
       const deadUntil = geminiDeadModels.get(model) || 0;
-      if (deadUntil && now < deadUntil) continue;
+      if (deadUntil && checkNow < deadUntil) continue;
+      const attemptTimeout = Math.min(timeoutMs, Math.max(4000, totalDeadline - checkNow));
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
       try {
         let reqBody = payload;
@@ -428,7 +438,7 @@ export function createLlmProviderManager({ getConfig }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reqBody),
-          signal: AbortSignal.timeout(timeoutMs)
+          signal: AbortSignal.timeout(attemptTimeout)
         });
         // If a model rejects thinkingConfig with HTTP 400, retry once without thinkingConfig
         if (res.status === 400 && reqBody?.generationConfig?.thinkingConfig) {
@@ -438,7 +448,7 @@ export function createLlmProviderManager({ getConfig }) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(reqBody),
-            signal: AbortSignal.timeout(timeoutMs)
+            signal: AbortSignal.timeout(attemptTimeout)
           });
         }
         if (!res.ok) {
@@ -448,14 +458,18 @@ export function createLlmProviderManager({ getConfig }) {
             geminiDeadModels.set(model, Date.now() + 60 * 60 * 1000);
           } else if (res.status === 429) {
             geminiDeadModels.set(model, Date.now() + 5 * 60 * 1000);
+          } else if (res.status === 503 || res.status === 500) {
+            geminiDeadModels.set(model, Date.now() + 3 * 60 * 1000);
           }
           if ([400, 404, 429, 500, 503].includes(res.status)) continue;
           break;
         }
         const json = await res.json();
+        lastWorkingGeminiModel = { model, ts: Date.now() };
         return { ok: true, provider: 'gemini', model, json };
       } catch (err) {
         lastErr = `${model}: ${err?.message || err}`;
+        geminiDeadModels.set(model, Date.now() + 2 * 60 * 1000);
       }
     }
     return { ok: false, error: lastErr };
