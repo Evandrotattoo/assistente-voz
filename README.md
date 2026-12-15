@@ -3,13 +3,13 @@
 Assistente pessoal flutuante em tempo real para Windows usando a **Gemini Live API** (áudio nativo de baixíssima latência), com esfera 3D neon sempre no topo, visão em tempo real da tela, controle cirúrgico de janelas e aplicativos, legendas flutuantes, WhatsApp Web conectado e integração com o **Google Antigravity**.
 
 > **Download pronto para Windows (sem precisar programar):**
-> Acesse a [Release v2.0.1](https://github.com/Evandrotattoo/assistente-voz/releases/tag/v2.0.1) e baixe **`Tattoo-Portatil-2.0.0.exe`** (ou o instalador **`Tattoo-Setup-2.0.0.exe`**) junto com o **`Guia_Tattoo_Assistente_IA.pdf`**.
+> Acesse a [Release v2.1.0](https://github.com/Evandrotattoo/assistente-voz/releases/tag/v2.1.0) e baixe **`Tattoo-Portatil-2.1.0.exe`** (ou o instalador **`Tattoo-Setup-2.1.0.exe`**) junto com o **`Guia_Tattoo_Assistente_IA.pdf`**.
 
 ---
 
 ## Como usar (em 3 passos)
 
-1. **Baixe e abra:** execute **`Tattoo-Portatil-2.0.0.exe`** (da [Release](https://github.com/Evandrotattoo/assistente-voz/releases/tag/v2.0.1)) — ou, se clonou o repositório, dê um duplo clique em **`Iniciar Assistente.bat`**.
+1. **Baixe e abra:** execute **`Tattoo-Portatil-2.1.0.exe`** (da [Release](https://github.com/Evandrotattoo/assistente-voz/releases/tag/v2.1.0)) — ou, se clonou o repositório, dê um duplo clique em **`Iniciar Assistente.bat`**.
 2. **Crie sua chave gratuita da Gemini API:**
    - Acesse [aistudio.google.com/apikey](https://aistudio.google.com/apikey) com sua conta Google.
    - Clique em **Create API key** e copie a chave gerada (`AIza...`).
@@ -29,6 +29,7 @@ Assistente pessoal flutuante em tempo real para Windows usando a **Gemini Live A
 - **WhatsApp Web + Modo Foco & VIP:** leia e envie mensagens por voz; ative o Modo Foco ou o Horário de Silêncio (*Quiet Hours*) para segurar notificações comuns e liberar apenas contatos VIP e urgências.
 - **Memória Persistente, Tarefas, Lembretes e Clima:** lembra suas preferências em 3 camadas, gerencia tarefas/lembretes falados, consulta clima estruturado (MET Norway), pesquisa no Google em tempo real e organiza arquivos com **Desfazer (Undo)**.
 - **Integração com Google Antigravity & MCPs:** suporte opcional a servidores MCP (Obsidian/Segundo Cérebro com proteção `_raw` somente leitura, VS Code, Media Pro com FFmpeg/ImageMagick, 2TDraw, 2TStudio).
+- **⚡ Modo Zeus (Aba dedicada no visual do Tattoo):** Perfis de Ambiente com 1 clique (*Gravação, Manutenção, Jogo, Normal*), Detector **"É Golpe?"**, Gerador de Senhas Fortes, Saúde de SSD/Volumes, Teste de DNS & Ping, Limpeza Segura de Temporários, Catálogo & Atualizações via `winget`, Detector de Arquivos Duplicados, Backup Rápido (`robocopy`), OCR Nativo do Windows (`Windows.Media.Ocr`), Pomodoro e Lembrete Diário de Remédios.
 - **Privacidade 100% Local:** sua chave da API, configurações, tarefas e histórico ficam salvos apenas no seu próprio computador.
 
 ---
@@ -51,6 +52,7 @@ O **Tattoo** é fruto de estudo, evolução contínua e adaptação de diversas 
 - **Aura (Base inicial):** protótipo original de assistente virtual por voz em Electron com esfera flutuante e integração ao Google Antigravity, que evoluiu para o **Tattoo**.
 - **Mark LVII & Mark LVIII** (*por [FatihMakes](https://www.youtube.com/@FatihMakes)*): referência de arquitetura para memória em 3 camadas, controle cirúrgico de janelas por nome, volume individual por aplicativo, descoberta de aplicativos instalados no Windows, clima estruturado (MET Norway), Horário de Silêncio (*Quiet Hours*) e personalização de temas do HUD.
 - **Jarvis** (*por [Eric Tech](https://github.com/EricTechPro/jarvis), baseado em [Roamies](https://github.com/KenKaiii/Roamies) de Ken Kai*): referência para apontador e desenho transparente sobre a tela, recorte de área (*Area Ask*), trava de segurança `HANDS_OFF`, `LoopGuard` e proteção `_raw` somente leitura no Segundo Cérebro.
+- **Assistente Zeus** (*por [Xerife Tech](https://xerifetech.com)*): inspiração conceitual para o **Modo Zeus** implementado do zero no Tattoo (perfis de ambiente, detector anti-golpe, diagnóstico de DNS/SSD, catálogo `winget`, arquivos duplicados, backup rápido, Pomodoro e lembrete de remédios).
 - **Outras tecnologias e referências estudadas:**
   - **Google Gemini Live API** & **Google Antigravity** — motor de voz multimodal em tempo real e agente de desenvolvimento.
   - **Browser Use** — conceito de indexação DOM para automação confiável no Chrome via CDP.

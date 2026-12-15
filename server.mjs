@@ -32,6 +32,25 @@ import { createRemoteBotsManager } from './remote_bots.mjs';
 import { DEFAULT_CUSTOM_WORDS, cleanSpokenTranscript, proofreadPortuguese } from './text_quality.mjs';
 import { checkSafeReadPath, checkSafeWritePath, redactSensitiveValue } from './safety_guard.mjs';
 import { createEdgeTtsManager } from './edge_tts.mjs';
+import {
+  windowsNativeOcrFromBase64,
+  checkScamMessage,
+  getDeepPcHealth,
+  runNetworkDnsDiag,
+  listPowerPlans,
+  setPowerPlan,
+  cleanTempSafe,
+  quickWindowsRepair,
+  wingetListUpgrades,
+  wingetInstallOrUpgrade,
+  findDuplicateFiles,
+  listStartupPrograms,
+  WINGET_CATALOG,
+  generateStrongPassword,
+  quickBackupFolder,
+  runEnvironmentProfile,
+  manageMedications
+} from './zeus_tools.mjs';
 
 // Crucial: Electron spawns server.mjs with ELECTRON_RUN_AS_NODE=1.
 // Remove it right after startup so Electron apps opened by Tattoo (Antigravity, VS Code, Discord, etc.) launch their GUI normally!
@@ -5256,6 +5275,41 @@ async function executeTool(name, args = {}) {
 
     case 'pc_system': {
       const act = normalizeText(args.action || 'health');
+      if (['scam_check', 'golpe', 'e_golpe', 'verificar_golpe'].includes(act)) {
+        let txt = String(args.text || args.target || '').trim();
+        if (!txt) {
+          const clip = await psWorker.run('read_clipboard', {}, 4000).catch(() => null);
+          txt = String(clip?.text || '').trim();
+        }
+        return checkScamMessage(txt);
+      }
+      if (['deep_health', 'saude_ssd', 'saude_profunda', 'ssd'].includes(act)) {
+        return await getDeepPcHealth();
+      }
+      if (['net_dns', 'dns', 'rede', 'teste_dns', 'diagnostico_rede'].includes(act)) {
+        return await runNetworkDnsDiag();
+      }
+      if (['clean_temp', 'limpar_temp', 'limpar_temporarios', 'limpeza'].includes(act)) {
+        return cleanTempSafe();
+      }
+      if (['quick_repair', 'reparo', 'flush_dns'].includes(act)) {
+        return await quickWindowsRepair(args.target || args.text || 'flush_dns');
+      }
+      if (['power_plan', 'plano_energia', 'energia_plano'].includes(act)) {
+        const mode = String(args.target || args.text || '').trim();
+        if (!mode || mode === 'list') return await listPowerPlans();
+        return await setPowerPlan(mode);
+      }
+      if (['winget_list', 'atualizacoes', 'verificar_atualizacoes'].includes(act)) {
+        return await wingetListUpgrades();
+      }
+      if (['winget_install', 'winget_upgrade', 'winget_run'].includes(act)) {
+        const mode = act === 'winget_upgrade' ? (args.target ? 'upgrade' : 'upgrade_all') : 'install';
+        return await wingetInstallOrUpgrade({ mode, query: args.target || args.text || '' });
+      }
+      if (['find_duplicates', 'duplicados', 'arquivos_duplicados'].includes(act)) {
+        return findDuplicateFiles(args.target || args.text || 'downloads');
+      }
       if (['top_processes', 'processos', 'ram_hogs', 'quem_gasta_ram'].includes(act)) {
         return await autonomy.getTopProcesses(args.limit || 8);
       }
@@ -8031,14 +8085,139 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, capRes?.cancelled ? 200 : 400, capRes || { ok: false, error: 'Captura de área cancelada ou falhou.' });
       }
       const question = String(body.question || 'Explique ou leia o que está nesta área selecionada da tela em português.').trim();
-      const ocrRes = await localOcr.extractFromBase64(capRes.base64).catch(() => null);
+      let ocrRes = await localOcr.extractFromBase64(capRes.base64).catch(() => null);
+      if (!ocrRes?.ok || !ocrRes.text) {
+        ocrRes = await windowsNativeOcrFromBase64(capRes.base64).catch(() => null);
+      }
       return sendJson(res, 200, {
         ok: true,
         region: capRes.region,
         question,
+        ocrEngine: ocrRes?.engine || 'none',
         ocrText: ocrRes?.ok ? ocrRes.text : '',
         imageBase64: capRes.base64
       });
+    }
+
+    if (pathname === '/api/zeus/scam-check' && method === 'POST') {
+      const body = await readRequestBody(req);
+      let txt = String(body.text || '').trim();
+      if (!txt) {
+        const clip = await psWorker.run('read_clipboard', {}, 4000).catch(() => null);
+        txt = String(clip?.text || '').trim();
+      }
+      const result = checkScamMessage(txt);
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/health' && method === 'GET') {
+      const result = await getDeepPcHealth();
+      return sendJson(res, result.ok ? 200 : 500, result);
+    }
+
+    if (pathname === '/api/zeus/net-dns' && method === 'GET') {
+      const result = await runNetworkDnsDiag();
+      return sendJson(res, 200, result);
+    }
+
+    if (pathname === '/api/zeus/clean-temp' && method === 'POST') {
+      const result = cleanTempSafe();
+      return sendJson(res, 200, result);
+    }
+
+    if (pathname === '/api/zeus/repair' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const result = await quickWindowsRepair(body.action || 'flush_dns');
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/power' && method === 'GET') {
+      const result = await listPowerPlans();
+      return sendJson(res, 200, result);
+    }
+
+    if (pathname === '/api/zeus/power' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const result = await setPowerPlan(body.mode || body.guid || '');
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/winget/list' && method === 'GET') {
+      const result = await wingetListUpgrades();
+      return sendJson(res, result.ok ? 200 : 500, result);
+    }
+
+    if (pathname === '/api/zeus/winget/run' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const result = await wingetInstallOrUpgrade({ mode: body.mode || 'install', query: body.query || '' });
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/duplicates' && method === 'GET') {
+      const folder = String(urlObj.searchParams.get('folder') || 'downloads');
+      const result = findDuplicateFiles(folder);
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/profile' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const result = await runEnvironmentProfile(body.profile || body.id || '');
+      if (result.ok) {
+        if (result.focusMinutes) {
+          autonomyEngine.startFocusMode({ minutes: result.focusMinutes, label: result.profile });
+        } else if (result.stopFocus) {
+          autonomyEngine.stopFocusMode({ silent: true });
+        }
+      }
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/startup' && method === 'GET') {
+      const result = await listStartupPrograms();
+      return sendJson(res, 200, result);
+    }
+
+    if (pathname === '/api/zeus/catalog' && method === 'GET') {
+      return sendJson(res, 200, { ok: true, catalog: WINGET_CATALOG });
+    }
+
+    if (pathname === '/api/zeus/password' && method === 'GET') {
+      const len = Number(urlObj.searchParams.get('length') || 16);
+      return sendJson(res, 200, generateStrongPassword(len));
+    }
+
+    if (pathname === '/api/zeus/backup' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const result = await quickBackupFolder({ source: body.source || 'documentos', destination: body.destination || '' });
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/api/zeus/meds' && method === 'GET') {
+      return sendJson(res, 200, manageMedications(DATA_DIR, { action: 'list' }));
+    }
+
+    if (pathname === '/api/zeus/meds' && method === 'POST') {
+      const body = await readRequestBody(req);
+      const resMed = manageMedications(DATA_DIR, {
+        action: body.action || 'add',
+        name: body.name,
+        time: body.time,
+        note: body.note,
+        id: body.id
+      });
+      if (resMed.ok && (body.action || 'add') === 'add' && resMed.item) {
+        try {
+          autonomyEngine.addSchedule({
+            name: `💊 Remédio: ${resMed.item.name}`,
+            timeHHMM: resMed.item.time,
+            days: 'everyday',
+            actionType: 'speak',
+            target: `Hora do remédio: ${resMed.item.name}${resMed.item.note ? ` (${resMed.item.note})` : ''}.`,
+            enabled: true
+          });
+        } catch {}
+      }
+      return sendJson(res, resMed.ok ? 200 : 400, resMed);
     }
 
     if (pathname === '/api/weather' && method === 'GET') {

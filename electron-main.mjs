@@ -22,7 +22,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3456);
 const WA_CONTROL_PORT = Number(process.env.WA_CONTROL_PORT || 3457);
-const APP_URL = `http://127.0.0.1:${PORT}/?desktop=1&v=70`;
+const APP_URL = `http://127.0.0.1:${PORT}/?desktop=1&v=73`;
 const LYRICS_URL = `http://127.0.0.1:${PORT}/lyrics.html?v=32`;
 const DATA_DIR = app.isPackaged ? app.getPath('userData') : __dirname;
 try {

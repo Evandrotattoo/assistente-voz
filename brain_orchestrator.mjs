@@ -301,7 +301,7 @@ function buildBrainToolDeclarations(windowsMcpTools = [], pluginDeclarations = [
     {
       name: 'pc_system',
       description:
-        'Saúde do PC (health), impressoras instaladas no Windows (list_printers), imprimir arquivo direto na impressora (print_file com filename/file_path/printer_name/copies), processos que mais consomem RAM (top_processes), encerrar processo travado com segurança (kill_process com target), brilho do monitor (brightness com percent 0-100), briefing diário completo (daily_briefing), data/hora (datetime), print da tela (screenshot), clipboard (read_clipboard, copy_clipboard), energia (lock, sleep, shutdown, restart, cancel_power — só passe confirmed=true se usuário confirmou) ou esvaziar lixeira (empty_recycle_bin).',
+        'Saúde do PC (health), Modo Zeus: detector "É golpe?" (scam_check com text ou clipboard), saúde profunda de SSD/disco/bateria (deep_health), teste de internet e DNS mais rápido (net_dns), limpeza segura de temporários (clean_temp), reparos rápidos Windows (quick_repair com target="flush_dns"|"icons"|"store"), planos de energia (power_plan com target="economia"|"equilibrado"|"desempenho"), atualizações/instalação via winget (winget_list, winget_install, winget_upgrade), achar arquivos duplicados (find_duplicates com target="downloads"|"documentos"|"imagens"), impressoras instaladas no Windows (list_printers), imprimir arquivo direto na impressora (print_file), processos RAM (top_processes), encerrar processo (kill_process), brilho (brightness), briefing diário (daily_briefing), data/hora (datetime), screenshot, clipboard, energia (lock, sleep, shutdown, restart) ou lixeira.',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -1675,7 +1675,7 @@ export function createBrainOrchestrator({
         const isWhatsapp = /\b(?:whatsapp|zap|whats|mensagem|audio|contato)\b/.test(normPedido);
         const isVisionOrRead = /\b(?:tela|olh[ae]|visao|leia|ler|traduz|legenda|boleto|pix|codigo|copiado|clipboard|apont|destacar|desenh|circul)\b/.test(normPedido);
         const isTasksOrMemory = /\b(?:tarefa|nota|lembrete|alarme|timer|lembr|memori|esquec|rotina|modo\s+foco|vip)\b/.test(normPedido);
-        const isPcSystem = /\b(?:ram|cpu|memoria|disco|processo|impressora|deslig|reinici|bloque|lixeira|hora|horas|bom\s+dia|briefing)\b/.test(normPedido);
+        const isPcSystem = /\b(?:ram|cpu|memoria|disco|ssd|processo|impressora|deslig|reinici|bloque|lixeira|hora|horas|bom\s+dia|briefing|golpe|phishing|dns|ping|internet|temporari|limp[ae]|winget|atualiz|duplicad|energia|desempenho|economia|zeus)\b/.test(normPedido);
 
         if (isFilesOrNotepad) {
           ['files_and_folders', 'app_control', 'window_control', 'keyboard_and_mouse', 'undo_action', 'clipboard_intel'].forEach((t) => focusedSet.add(t));

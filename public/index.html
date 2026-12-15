@@ -86,6 +86,7 @@
         <button class="tab" data-tab="tasks">Tarefas <span class="badge" id="taskCountBadge">0</span></button>
         <button class="tab" data-tab="autonomy">Autonomia <span class="badge" id="autonomyCountBadge">0</span></button>
         <button class="tab" data-tab="menu">Menu</button>
+        <button class="tab" data-tab="zeus">⚡ Zeus</button>
       </div>
 
       <div class="tab-content active" id="tab-chat">
@@ -689,6 +690,106 @@
           </div>
         </div>
       </div>
+
+      <div class="tab-content" id="tab-zeus">
+        <div class="tasks-scroll menu-scroll">
+          <div class="section-header">
+            <h3>⚡ Modo Zeus — Central Completa (no visual do Tattoo)</h3>
+          </div>
+
+          <!-- Sub-navegação limpa em pílulas -->
+          <div class="controls-bar menu-controls-bar" style="gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+            <button class="btn btn-primary btn-sm zeus-subtab" data-ztab="perfis">🚀 Perfis &amp; Otimizar</button>
+            <button class="btn btn-secondary btn-sm zeus-subtab" data-ztab="seguranca">🛡️ Segurança &amp; Rede</button>
+            <button class="btn btn-secondary btn-sm zeus-subtab" data-ztab="programas">📦 Programas</button>
+            <button class="btn btn-secondary btn-sm zeus-subtab" data-ztab="arquivos">🗂️ Arquivos &amp; Backup</button>
+            <button class="btn btn-secondary btn-sm zeus-subtab" data-ztab="familia">⏱️ Produtivo &amp; Família</button>
+          </div>
+
+          <!-- 1. Perfis & Otimizar -->
+          <div class="voice-id-card zeus-pane" id="zeusPane-perfis">
+            <div style="font-size:0.8rem; color:#94a3b8; margin-bottom:8px;">Perfis de ambiente com 1 clique (ajusta energia, limpeza e Modo Foco):</div>
+            <div class="controls-bar menu-controls-bar" style="gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+              <button class="btn btn-secondary btn-sm zeus-profile-btn" data-profile="gravacao">🎬 Modo Gravação</button>
+              <button class="btn btn-secondary btn-sm zeus-profile-btn" data-profile="manutencao">🛠️ Modo Manutenção</button>
+              <button class="btn btn-secondary btn-sm zeus-profile-btn" data-profile="jogo">🎮 Modo Jogo</button>
+              <button class="btn btn-secondary btn-sm zeus-profile-btn" data-profile="normal">🔄 Voltar ao Normal</button>
+            </div>
+            <div class="controls-bar menu-controls-bar" style="gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" id="zeusCleanTempBtn" title="Limpar arquivos temporários antigos com segurança">🧹 Limpar Temp</button>
+              <button class="btn btn-secondary btn-sm" id="zeusHealthBtn" title="Verificar saúde de SSD/HD, temperatura, bateria e espaço livre">🩺 Saúde SSD/PC</button>
+              <button class="btn btn-secondary btn-sm" id="zeusStartupBtn" title="Ver programas que abrem com o Windows">🚀 Inicialização</button>
+              <select id="zeusPowerSelect" class="mic-select" style="width:auto; min-width:140px;" aria-label="Plano de energia do Windows">
+                <option value="">⚡ Plano de energia...</option>
+                <option value="equilibrado">Equilibrado</option>
+                <option value="desempenho">Alto Desempenho</option>
+                <option value="economia">Economia de Energia</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 2. Segurança & Rede -->
+          <div class="voice-id-card zeus-pane hidden" id="zeusPane-seguranca">
+            <div style="display:flex; gap:6px; margin-bottom:8px;">
+              <input type="text" id="zeusScamInput" class="mic-select" placeholder="Cole mensagem ou link suspeito (vazio = usa o copiado)..." style="flex:1;" />
+              <button class="btn btn-primary btn-sm" id="zeusScamBtn">🛡️ É Golpe?</button>
+            </div>
+            <div class="controls-bar menu-controls-bar" style="gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" id="zeusDnsBtn">🌐 Teste DNS &amp; Ping</button>
+              <button class="btn btn-secondary btn-sm" id="zeusFlushDnsBtn">🔄 Limpar Cache DNS</button>
+              <button class="btn btn-secondary btn-sm" id="zeusPassBtn">🔑 Gerar Senha Forte</button>
+              <button class="btn btn-secondary btn-sm" id="zeusRepairIconsBtn">🖼️ Refazer Ícones</button>
+            </div>
+          </div>
+
+          <!-- 3. Programas (Winget) -->
+          <div class="voice-id-card zeus-pane hidden" id="zeusPane-programas">
+            <div class="controls-bar menu-controls-bar" style="gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+              <button class="btn btn-primary btn-sm" id="zeusWingetBtn">📦 Ver Atualizações</button>
+              <button class="btn btn-secondary btn-sm" id="zeusWingetAllBtn">⬆️ Atualizar Tudo</button>
+            </div>
+            <div style="font-size:0.78rem; color:#94a3b8; margin-bottom:6px;">Instalar com 1 clique via winget (oficial, sem propaganda):</div>
+            <div id="zeusCatalogList" class="controls-bar menu-controls-bar" style="gap:5px; flex-wrap:wrap;"></div>
+          </div>
+
+          <!-- 4. Arquivos & Backup -->
+          <div class="voice-id-card zeus-pane hidden" id="zeusPane-arquivos">
+            <div class="controls-bar menu-controls-bar" style="gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+              <select id="zeusFolderSelect" class="mic-select" style="width:auto;" aria-label="Pasta alvo">
+                <option value="downloads">Pasta Downloads</option>
+                <option value="documentos">Pasta Documentos</option>
+                <option value="imagens">Pasta Imagens</option>
+                <option value="desktop">Área de Trabalho</option>
+              </select>
+              <button class="btn btn-secondary btn-sm" id="zeusDupesBtn">🗂️ Achar Duplicados</button>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="zeusBackupDestInput" class="mic-select" placeholder="Destino do backup (ex: E:\Backup ou vazio p/ Desktop)..." style="flex:1;" />
+              <button class="btn btn-primary btn-sm" id="zeusBackupBtn">💾 Backup Rápido</button>
+            </div>
+          </div>
+
+          <!-- 5. Produtivo & Família -->
+          <div class="voice-id-card zeus-pane hidden" id="zeusPane-familia">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+              <span style="font-weight:700;">⏱️ Pomodoro: <span id="zeusPomoDisplay">25:00</span></span>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-primary btn-sm" id="zeusPomoStartBtn">▶ Iniciar</button>
+                <button class="btn btn-secondary btn-sm" id="zeusPomoResetBtn">↺ Reset</button>
+              </div>
+            </div>
+            <div style="font-size:0.78rem; color:#94a3b8; margin-bottom:6px;">💊 Lembrete diário de remédios (avisa por voz no horário):</div>
+            <div style="display:flex; gap:6px; margin-bottom:8px;">
+              <input type="text" id="zeusMedNameInput" class="mic-select" placeholder="Nome do remédio..." style="flex:1;" />
+              <input type="time" id="zeusMedTimeInput" class="mic-select" value="08:00" style="width:95px;" />
+              <button class="btn btn-secondary btn-sm" id="zeusMedAddBtn">+ Salvar</button>
+            </div>
+            <div id="zeusMedList" style="font-size:0.8rem; color:#cbd5e1;"></div>
+          </div>
+
+          <div class="mic-meter-status" id="zeusOutputText" style="margin-top:10px; white-space:pre-line; line-height:1.5; padding:10px; border-radius:10px; background:rgba(6,4,20,0.65); border:1px solid rgba(168,85,247,0.32);">Modo Zeus completo pronto! Escolha uma seção acima ou peça por voz ao Tattoo.</div>
+        </div>
+      </div>
     </aside>
   </div>
 
@@ -907,6 +1008,6 @@
 
   <canvas id="screenCanvas" class="hidden"></canvas>
   <canvas id="visionDiffCanvas" class="hidden"></canvas>
-  <script type="module" src="/app.js?v=70"></script>
+  <script type="module" src="/app.js?v=73"></script>
 </body>
 </html>

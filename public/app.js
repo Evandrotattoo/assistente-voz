@@ -8438,6 +8438,324 @@ setInterval(() => {
   });
 }, 15000);
 setInterval(tickReminderCountdowns, 1000);
+
+// --- Modo Zeus (Manutenção, Rede & Proteção) ---
+(() => {
+  const outEl = document.getElementById('zeusOutputText');
+  const scamInput = document.getElementById('zeusScamInput');
+  const scamBtn = document.getElementById('zeusScamBtn');
+  const healthBtn = document.getElementById('zeusHealthBtn');
+  const dnsBtn = document.getElementById('zeusDnsBtn');
+  const cleanTempBtn = document.getElementById('zeusCleanTempBtn');
+  const flushDnsBtn = document.getElementById('zeusFlushDnsBtn');
+  const wingetBtn = document.getElementById('zeusWingetBtn');
+  const dupesBtn = document.getElementById('zeusDupesBtn');
+  const powerSel = document.getElementById('zeusPowerSelect');
+
+  const setOut = (msg) => {
+    if (outEl) outEl.textContent = msg;
+  };
+
+  async function runZeusAction(btn, loadingMsg, fn) {
+    if (btn) btn.disabled = true;
+    setOut(loadingMsg);
+    try {
+      await fn();
+    } catch (err) {
+      setOut(`Erro: ${err?.message || err}`);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  scamBtn?.addEventListener('click', () =>
+    runZeusAction(scamBtn, '🛡️ Analisando sinais de golpe...', async () => {
+      const res = await fetch('/api/zeus/scam-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: scamInput?.value || '' })
+      });
+      const d = await res.json();
+      if (!d.ok) return setOut(d.error || 'Cole um texto ou copie algo antes de verificar.');
+      const icon = d.risk === 'alto' ? '🚨' : d.risk === 'medio' ? '⚠️' : '✅';
+      const detail = d.reasons?.length ? `\n• ${d.reasons.join('\n• ')}` : '';
+      setOut(`${icon} Risco ${String(d.risk || '').toUpperCase()} (score ${d.score}): ${d.verdict}${detail}`);
+    })
+  );
+
+  healthBtn?.addEventListener('click', () =>
+    runZeusAction(healthBtn, '🩺 Lendo saúde de SSDs, volumes e sistema...', async () => {
+      const d = await (await fetch('/api/zeus/health')).json();
+      if (!d.ok) return setOut(d.error || 'Falha ao ler saúde do PC.');
+      const disks = (d.disks || []).map((x) => `${x.name} (${x.health}${x.tempC != null ? `, ${x.tempC}°C` : ''}${x.wearPct != null ? `, desgaste ${x.wearPct}%` : ''})`).join(' | ');
+      const vols = (d.volumes || []).map((v) => `${v.drive}: ${v.freeGB}GB livres (${v.usedPct}%)`).join(' · ');
+      const alerts = d.alerts?.length ? `\n⚠️ Alertas: ${d.alerts.join(' | ')}` : '\n✅ Nenhum alerta crítico detectado.';
+      setOut(`💻 ${d.os} · RAM livre ${d.ramFreeGB}/${d.ramTotalGB}GB · Uptime ${d.uptimeHours}h\n💾 Discos: ${disks || 'n/d'}\n📂 Volumes: ${vols || 'n/d'}${alerts}`);
+    })
+  );
+
+  dnsBtn?.addEventListener('click', () =>
+    runZeusAction(dnsBtn, '🌐 Medindo ping e velocidade dos servidores DNS...', async () => {
+      const d = await (await fetch('/api/zeus/net-dns')).json();
+      const lines = (d.dns || []).map((x) => `${x.name}: ${x.ok ? `${x.ms} ms` : 'falhou'}`).join(' | ');
+      setOut(`🌐 ${d.summary}\n${lines}`);
+    })
+  );
+
+  cleanTempBtn?.addEventListener('click', () =>
+    runZeusAction(cleanTempBtn, '🧹 Limpando arquivos temporários antigos...', async () => {
+      const d = await (await fetch('/api/zeus/clean-temp', { method: 'POST' })).json();
+      setOut(`🧹 ${d.message || 'Limpeza concluída.'}`);
+    })
+  );
+
+  flushDnsBtn?.addEventListener('click', () =>
+    runZeusAction(flushDnsBtn, '🔄 Limpando cache DNS do Windows...', async () => {
+      const d = await (await fetch('/api/zeus/repair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'flush_dns' })
+      })).json();
+      setOut(`🔄 ${d.message || d.error}`);
+    })
+  );
+
+  wingetBtn?.addEventListener('click', () =>
+    runZeusAction(wingetBtn, '📦 Verificando atualizações via winget...', async () => {
+      const d = await (await fetch('/api/zeus/winget/list')).json();
+      if (!d.ok) return setOut(d.error || 'Winget indisponível.');
+      const top = (d.updates || []).slice(0, 6).map((u) => `• ${u.name} (${u.version} → ${u.available})`).join('\n');
+      setOut(`📦 ${d.message}${top ? `\n${top}` : ''}`);
+    })
+  );
+
+  dupesBtn?.addEventListener('click', () =>
+    runZeusAction(dupesBtn, '🗂️ Procurando arquivos duplicados...', async () => {
+      const folder = document.getElementById('zeusFolderSelect')?.value || 'downloads';
+      const d = await (await fetch(`/api/zeus/duplicates?folder=${encodeURIComponent(folder)}`)).json();
+      if (!d.ok) return setOut(d.error || 'Erro ao buscar duplicados.');
+      setOut(`🗂️ ${d.message}`);
+    })
+  );
+
+  powerSel?.addEventListener('change', () => {
+    const mode = powerSel.value;
+    if (!mode) return;
+    runZeusAction(null, `⚡ Alterando plano de energia para ${mode}...`, async () => {
+      const d = await (await fetch('/api/zeus/power', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      })).json();
+      setOut(`⚡ ${d.message || d.error}`);
+      powerSel.value = '';
+    });
+  });
+
+  // Sub-tabs inside ⚡ Zeus
+  document.querySelectorAll('.zeus-subtab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const zt = btn.getAttribute('data-ztab');
+      document.querySelectorAll('.zeus-subtab').forEach((b) => {
+        b.classList.toggle('btn-primary', b === btn);
+        b.classList.toggle('btn-secondary', b !== btn);
+      });
+      document.querySelectorAll('.zeus-pane').forEach((p) => {
+        p.classList.toggle('hidden', p.id !== `zeusPane-${zt}`);
+      });
+      if (zt === 'programas') loadZeusCatalog();
+      if (zt === 'familia') loadZeusMeds();
+    });
+  });
+
+  // Environment Profiles (1-click)
+  document.querySelectorAll('.zeus-profile-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prof = btn.getAttribute('data-profile');
+      runZeusAction(btn, `🚀 Ativando perfil "${prof}"...`, async () => {
+        const d = await (await fetch('/api/zeus/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile: prof })
+        })).json();
+        setOut(d.message || d.error || 'Perfil executado.');
+      });
+    });
+  });
+
+  // Startup programs
+  const startupBtn = document.getElementById('zeusStartupBtn');
+  startupBtn?.addEventListener('click', () =>
+    runZeusAction(startupBtn, '🚀 Lendo programas que abrem com o Windows...', async () => {
+      const d = await (await fetch('/api/zeus/startup')).json();
+      const top = (d.items || []).slice(0, 12).map((i) => `• ${i.name} (${i.scope})`).join('\n');
+      setOut(`🚀 ${d.count || 0} programa(s) na inicialização:${top ? `\n${top}` : ''}`);
+    })
+  );
+
+  // Strong password generator
+  const passBtn = document.getElementById('zeusPassBtn');
+  passBtn?.addEventListener('click', () =>
+    runZeusAction(passBtn, '🔑 Gerando senha forte...', async () => {
+      const d = await (await fetch('/api/zeus/password?length=18')).json();
+      if (d.ok && d.password) {
+        try { await navigator.clipboard.writeText(d.password); } catch {}
+        setOut(`🔑 Senha forte gerada e copiada:\n${d.password}`);
+      }
+    })
+  );
+
+  // Repair icon cache
+  const repairIconsBtn = document.getElementById('zeusRepairIconsBtn');
+  repairIconsBtn?.addEventListener('click', () =>
+    runZeusAction(repairIconsBtn, '🖼️ Atualizando cache de ícones...', async () => {
+      const d = await (await fetch('/api/zeus/repair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'icons' })
+      })).json();
+      setOut(`🖼️ ${d.message || d.error}`);
+    })
+  );
+
+  // Winget catalog & upgrade all
+  let zeusCatalogLoaded = false;
+  async function loadZeusCatalog() {
+    if (zeusCatalogLoaded) return;
+    const host = document.getElementById('zeusCatalogList');
+    if (!host) return;
+    try {
+      const d = await (await fetch('/api/zeus/catalog')).json();
+      zeusCatalogLoaded = true;
+      host.innerHTML = (d.catalog || [])
+        .map((c) => `<button class="btn btn-secondary btn-sm" data-wg-id="${escapeHtml(c.id)}" title="Instalar ${escapeHtml(c.name)} via winget">⬇ ${escapeHtml(c.name)}</button>`)
+        .join('');
+      host.querySelectorAll('[data-wg-id]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = b.getAttribute('data-wg-id');
+          runZeusAction(b, `📦 Instalando ${id} via winget (pode levar 1 min)...`, async () => {
+            const r = await (await fetch('/api/zeus/winget/run', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ mode: 'install', query: id })
+            })).json();
+            setOut(`📦 ${r.message || r.error}`);
+          });
+        });
+      });
+    } catch {}
+  }
+
+  const wingetAllBtn = document.getElementById('zeusWingetAllBtn');
+  wingetAllBtn?.addEventListener('click', () =>
+    runZeusAction(wingetAllBtn, '⬆️ Atualizando todos os programas via winget...', async () => {
+      const r = await (await fetch('/api/zeus/winget/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'upgrade_all' })
+      })).json();
+      setOut(`⬆️ ${r.message || r.error}`);
+    })
+  );
+
+  // Quick folder backup
+  const backupBtn = document.getElementById('zeusBackupBtn');
+  backupBtn?.addEventListener('click', () =>
+    runZeusAction(backupBtn, '💾 Executando backup rápido da pasta...', async () => {
+      const source = document.getElementById('zeusFolderSelect')?.value || 'documentos';
+      const destination = document.getElementById('zeusBackupDestInput')?.value || '';
+      const r = await (await fetch('/api/zeus/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source, destination })
+      })).json();
+      setOut(`💾 ${r.message || r.error}`);
+    })
+  );
+
+  // Pomodoro timer (25 min)
+  let pomoSec = 25 * 60;
+  let pomoTimer = null;
+  const pomoDisp = document.getElementById('zeusPomoDisplay');
+  const pomoStartBtn = document.getElementById('zeusPomoStartBtn');
+  const pomoResetBtn = document.getElementById('zeusPomoResetBtn');
+  const renderPomo = () => {
+    if (!pomoDisp) return;
+    const m = String(Math.floor(pomoSec / 60)).padStart(2, '0');
+    const s = String(pomoSec % 60).padStart(2, '0');
+    pomoDisp.textContent = `${m}:${s}`;
+  };
+  pomoStartBtn?.addEventListener('click', () => {
+    if (pomoTimer) {
+      clearInterval(pomoTimer);
+      pomoTimer = null;
+      pomoStartBtn.textContent = '▶ Retomar';
+      return;
+    }
+    pomoStartBtn.textContent = '⏸ Pausar';
+    pomoTimer = setInterval(() => {
+      pomoSec = Math.max(0, pomoSec - 1);
+      renderPomo();
+      if (pomoSec === 0) {
+        clearInterval(pomoTimer);
+        pomoTimer = null;
+        pomoStartBtn.textContent = '▶ Iniciar';
+        setOut('⏱️ Pomodoro concluído! Faça uma pausa de 5 minutos.');
+        try { playUiChime('unmute'); } catch {}
+      }
+    }, 1000);
+  });
+  pomoResetBtn?.addEventListener('click', () => {
+    if (pomoTimer) { clearInterval(pomoTimer); pomoTimer = null; }
+    pomoSec = 25 * 60;
+    renderPomo();
+    if (pomoStartBtn) pomoStartBtn.textContent = '▶ Iniciar';
+  });
+
+  // Family medications
+  async function loadZeusMeds() {
+    const listEl = document.getElementById('zeusMedList');
+    if (!listEl) return;
+    try {
+      const d = await (await fetch('/api/zeus/meds')).json();
+      const meds = d.medications || [];
+      if (!meds.length) {
+        listEl.textContent = 'Nenhum remédio cadastrado ainda.';
+        return;
+      }
+      listEl.innerHTML = meds
+        .map((m) => `<div style="display:flex; justify-content:space-between; align-items:center; padding:3px 0;"><span>💊 <strong>${escapeHtml(m.time)}</strong> · ${escapeHtml(m.name)}</span><button class="btn btn-ghost btn-sm" data-del-med="${escapeHtml(m.id)}">✕</button></div>`)
+        .join('');
+      listEl.querySelectorAll('[data-del-med]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await fetch('/api/zeus/meds', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'delete', id: b.getAttribute('data-del-med') })
+          });
+          loadZeusMeds();
+        });
+      });
+    } catch {}
+  }
+
+  const medAddBtn = document.getElementById('zeusMedAddBtn');
+  medAddBtn?.addEventListener('click', () =>
+    runZeusAction(medAddBtn, '💊 Salvando lembrete de remédio...', async () => {
+      const nameEl = document.getElementById('zeusMedNameInput');
+      const timeEl = document.getElementById('zeusMedTimeInput');
+      const r = await (await fetch('/api/zeus/meds', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', name: nameEl?.value || '', time: timeEl?.value || '08:00' })
+      })).json();
+      setOut(r.message || r.error || 'Salvo.');
+      if (r.ok && nameEl) nameEl.value = '';
+      loadZeusMeds();
+    })
+  );
+})();
+
 updateOrbState();
 
 // Auto-start voice immediately on launch when API key is already configured!

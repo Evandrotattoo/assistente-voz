@@ -1,6 +1,6 @@
 {
   "name": "assistente-voz-aura",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Assistente virtual por voz transparente e sempre no topo para Windows usando Gemini Live API + Google Antigravity",
   "author": "Tattoo",
   "type": "module",
@@ -27,6 +27,7 @@
       "electron-preload.cjs",
       "whatsapp_controller.mjs",
       "server.mjs",
+      "zeus_tools.mjs",
       "safety_guard.mjs",
       "edge_tts.mjs",
       "edge_tts_worker.py",
@@ -95,6 +96,7 @@
       "!whatsapp_remote.json",
       "!remote_bots.json",
       "!live_debug.jsonl",
+      "!zeus_meds.json",
       "!chrome-cdp-profile/**",
       "!.venv/**",
       "!.venv-mcp/**",
